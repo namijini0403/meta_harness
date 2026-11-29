@@ -5,6 +5,15 @@
 
 ## 1. Claude Code hooks (.claude/settings.json)
 
+### 1-0. 기본 탑재 가드 (이미 켜져 있음 — 정본: `.claude/hooks/README.md`)
+
+- `guard-bash.mjs` (Bash·PowerShell): 일괄 `git add`·훅 우회·깨진 공공 AI 원장 커밋 **차단** / 강제 푸시·작업 손실 git 명령·광역 삭제·파괴적 DB 명령 **사용자 확인**.
+- `guard-write.mjs` (Write·Edit 계열): 소스 파일 비밀값 하드코딩 **차단** / gitignore 안 된 `.env`·편입 스킬 수정·결정 기록 고쳐 쓰기 **사용자 확인**.
+- `run-node.sh`: node 탐색 런처(fnm·nvm·Volta) — 못 찾으면 차단. 회귀 테스트 `tests/hooks.test.mjs`.
+- 프로젝트 특화 규칙은 아래 예시처럼 **별도 항목으로 추가**한다(기본 가드를 지우지 말 것 — 약화는 §2 승인 대상).
+
+### 1-1. 프로젝트별 추가 예시
+
 자주 쓰는 패턴 3가지 — 프로젝트에 맞게 명령만 교체해 settings.json에 추가.
 ⚠️ **아래는 설명용 jsonc(주석 포함)다 — 실제 settings.json은 주석을 허용하지 않으므로 `//` 줄을 전부 제거하고 붙여넣어라.**
 

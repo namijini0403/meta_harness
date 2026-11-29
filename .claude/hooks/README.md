@@ -1,0 +1,37 @@
+# 하네스 가드 훅 (.claude/hooks)
+
+문서 규칙은 컨텍스트에서 밀리면 잊히지만, 훅은 **AI가 아니라 Claude Code가 실행**하므로 잊혀도 안전하다. 여기엔 하네스 규칙 중 **명령·파일 내용만 보고 기계로 판정할 수 있는 것**만 둔다. `.claude/settings.json`에 연결돼 있어 복사하면 바로 켜진다.
+
+| 훅 | 언제 | 차단 (AI에게 사유 전달, 실행 안 됨) | 사용자 확인 (사유가 사용자에게 보임) |
+|---|---|---|---|
+| `guard-bash.mjs` | Bash·PowerShell 실행 직전 | `git add -A`/`.`/`-u`/와일드카드 · `--no-verify`·`core.hooksPath` 훅 우회 · **AI 기능 프로젝트에서 원장 형식이 깨진 커밋**(`docs/public-ai-ux-compliance.md`가 있을 때 `check-ledger --draft` 실패) · 해석 불가 입력 | 강제 푸시·원격 삭제 · `reset --hard`·`clean -f`·`checkout/restore .`·`stash clear`·`branch -D`·`filter-repo` · 폴더 전체·홈·드라이브·`.git` 재귀 삭제 · DROP/TRUNCATE/WHERE 없는 DELETE·UPDATE/컬럼 타입 변경·`prisma migrate reset`·`supabase db reset` 등 |
+| `guard-write.mjs` | Write·Edit·MultiEdit·NotebookEdit 직전 | 소스 파일에 실제 비밀값(개인 키·AWS·Anthropic·OpenAI·GitHub·Slack·Stripe·Google OAuth·Supabase 비밀 키·service_role JWT) — 값은 출력하지 않음 | `.gitignore`에 안 걸린 `.env` 작성 · 감사된 편입 스킬(`ready`·`go`·`migration`, manifest 있을 때) 수정 · `docs/decisions/` 기존 결정 고쳐 쓰기(SUPERSEDED 한 줄 추가는 통과) |
+| `run-node.sh` | 위 둘의 런처 | node를 못 찾으면 차단 + 이유 안내 | — |
+
+- **런처**: Claude Code가 훅을 띄우는 셸(Windows = Git Bash)엔 fnm·nvm·Volta로 설치한 node가 PATH에 없을 수 있다. `run-node.sh`가 PATH → fnm·Volta·nvm·기본 설치 경로 순으로 찾고, 그래도 없으면 `HARNESS_NODE=<node 경로>` 환경 변수를 쓴다. 못 찾으면 **차단**한다 — 안전 훅이 말없이 꺼진 상태(유령 자동화)보다 낫다.
+- **오탐**: "사용자 확인"은 막는 게 아니라 묻는 것이다 — 의도한 작업이면 승인하면 된다. 반복 오탐은 패턴을 고치고 `tests/hooks.test.mjs`에 통과 사례로 박제한다.
+- **한계**: 셸 파서도 보안 샌드박스도 아니다. 별칭·인코딩·스크립트 파일 경유 실행·셸 리디렉션(`echo > file`)은 못 본다. 훅이 못 본다고 규칙이 사라지는 게 아니다 — CLAUDE.md·스킬의 규칙은 그대로 유효하고, 원격 최종 방벽은 CI(Gitleaks 등).
+- **끄기·약화는 사용자 승인 사항**이다(되돌리기 어려운 작업을 지키는 장치이므로). 프로젝트 특화 규칙(커밋 금지 경로 등)은 같은 방식으로 가드에 추가하고 테스트를 붙인다.
+- 회귀 검증: `node --test tests/hooks.test.mjs`
+
+## 선택: git 자체 훅 예시 (`.git/hooks/` — 커밋되지 않으므로 사람이 설치)
+
+대량 삭제 상태의 커밋 차단 (다른 세션의 git 조작으로 tracked 파일 수백 개가 지워진 실사고):
+
+```sh
+#!/bin/sh
+# .git/hooks/pre-commit
+DELETED=$(git diff --cached --diff-filter=D --name-only | wc -l)
+if [ "$DELETED" -gt 50 ]; then
+  echo "커밋 차단: 삭제 파일 $DELETED 개 — 의도한 삭제인지 확인 필요 (git ls-files -d)" >&2
+  exit 1
+fi
+```
+
+커밋 메시지 큰따옴표 검사 (PowerShell 인자 깨짐 예방):
+
+```sh
+#!/bin/sh
+# .git/hooks/commit-msg
+grep -q '"' "$1" && { echo '커밋 메시지에 큰따옴표 금지 (PowerShell 인자 깨짐)' >&2; exit 1; } || exit 0
+```
