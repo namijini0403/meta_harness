@@ -1,0 +1,42 @@
+{
+  "upstream": {
+    "project": "Dryforge",
+    "repo": "https://github.com/dryforge-ai/dryforge-plugin",
+    "version": "v1.3.11",
+    "commit": "07f092a54ad90f56d994bb902fa2a2394e0f14d0",
+    "path": "claude/skills/{ready,go,migration}"
+  },
+  "files": {
+    ".claude/skills/ready/SKILL.md": "c66bf900448dad9f7bc2b0351945b61097fc4f90bb284e627f9da77bb82ab90b",
+    ".claude/skills/ready/references/3-doc-gate.md": "27b99c2a15e310778849113f7d61745947ac246dca46ae3dd076961e07aeb7e4",
+    ".claude/skills/ready/references/decompose.md": "3fc8aa78662b48666faa6ad1f8eb540f38bfde58a35ff78d1dff5cb1877a5084",
+    ".claude/skills/ready/references/dependency-calc.md": "126bcda65c127f2a29f4adac1cc391495ffb66cb9df4b82c2603b6f626f2fed2",
+    ".claude/skills/ready/references/elicitation.md": "80ae1e4049008b8e107dc239d3bc67ece4a3e23e54f4cbba5ec0d703ed5fa9a7",
+    ".claude/skills/ready/references/example-3doc.md": "53aea2372ba414ba8c4eb7f3f4f1db22b2e7023db2673904a411946090182c6b",
+    ".claude/skills/ready/references/first-cycle-review.md": "c01a7b22f35472eff5541964d04da7ca7540d7d509e385b9f1f56c00962257fe",
+    ".claude/skills/ready/references/foundation-format.md": "ce014cee6e5e129784740e961784b2686fe3cab19a58cfe6e4a39cf952bd2563",
+    ".claude/skills/ready/references/gap-analysis.md": "aeeb08f4ca1dc624ff5e5303172535b95ef21a3613fad49c387f6f56d78aa2b6",
+    ".claude/skills/ready/references/grounds-gate.md": "c4b442a2ede4b402a824f73ed31b1a7f5396440d98e0a15c6b6adec89d6296a1",
+    ".claude/skills/ready/references/intent-completeness.md": "aea54673916d7142869782a79ecdbb63146645dc0208c16a3250598a216faf4e",
+    ".claude/skills/ready/references/intent-review.md": "ba4e718d52e5b3e0f46843bbba775e132e70e5c765a3be6efc5af505b4a97c98",
+    ".claude/skills/ready/references/output-format.md": "460f60d556b76882f78e8cd8d5e71cd236e9ee04fb9e32eb4cec69d7c3e3b940",
+    ".claude/skills/ready/references/project-design-domain.md": "0af70685d8d378e7ddf7677679b926311e97575fa746fac9072808d240557940",
+    ".claude/skills/ready/references/project-design-technical.md": "c20fc692c4441fb2d827cabeb5ba06cd35447cf2783c21fdb3a7946dc0922ebe",
+    ".claude/skills/ready/references/project-scoping.md": "dae385b92f44d7ea9b57f6a3bb30e0680f31bd400509d86fbca0644a241e0850",
+    ".claude/skills/ready/references/review-fidelity.md": "7601fecf5d269882e755709403f596a5fa4d8f78449410220da4fa9c11fcd780",
+    ".claude/skills/go/SKILL.md": "0c6c84ff619eabe20f8bf92d072c230f34ddabe5e3390cf66eed2e29c25deb0a",
+    ".claude/skills/go/references/foundation-format.md": "ce014cee6e5e129784740e961784b2686fe3cab19a58cfe6e4a39cf952bd2563",
+    ".claude/skills/go/references/graph-contract.md": "f67dd6eb8ba9b0311d14c7263ae835ed052479003fa48532d834e6640b1ce5a7",
+    ".claude/skills/go/references/harness-format.md": "a928b974d05868bab9030254cd4a0fc0f3851d759fb21dc7a6d780db56dc12d6",
+    ".claude/skills/go/references/harness-lifecycle.md": "1ae4863c950c920b396568e5aa7b70098c68e4de337289f514b83f15d13523f1",
+    ".claude/skills/go/references/harness-review.md": "b0a6916007b0840fad37ded32972b1f546c58a47418481c742f7b7b68fec4e63",
+    ".claude/skills/go/references/implementer-prompt.md": "899775e9cd523bc875991c4d0aacbbf2c874d03caa67b63e4c34317a48e82820",
+    ".claude/skills/go/references/orchestration.md": "f3ee62b0052ac9795bbcff3a5034254cd5d0bce8491d13bee826a1af16d0b6eb",
+    ".claude/skills/go/references/reviewer-prompt.md": "3a555714c76f39a0413c3679c96b78fc9a76489dbc735a9748c39f7208f70051",
+    ".claude/skills/go/references/spec-review-prompt.md": "220cc63c991881de6ebc4746d853303fe850f005e48a4e4edd6d4d1d66d788a3",
+    ".claude/skills/migration/SKILL.md": "e48db0a84fdfafba4a8a5e53e3e5f1e15e40daf65d540cf8088951cd46da5bf9",
+    ".claude/skills/migration/references/harness-format.md": "a928b974d05868bab9030254cd4a0fc0f3851d759fb21dc7a6d780db56dc12d6",
+    ".claude/skills/migration/references/harness-review.md": "b0a6916007b0840fad37ded32972b1f546c58a47418481c742f7b7b68fec4e63",
+    ".claude/skills/migration/references/migration-elicit.md": "a5d69b9266f0bc8043ddcee030cbf68fab2ffa6e43ac27e886706180a337c8ef"
+  }
+}

@@ -9,13 +9,22 @@ meta_harness — 서드파티 편입 기록 (THIRD-PARTY NOTICE)
 편입 대상
 ---------
 - 프로젝트: Dryforge — "Bounded-autonomy plugin harness for agents."
-- 저작자: prekuter <prekuter@dryforge.dev>
-- 출처: https://github.com/prekuter/dryforge
+- 저작자: prekuter <prekuter@dryforge.dev> (v1.3.9부터 dryforge-ai 조직으로 이전)
+- 출처: https://github.com/dryforge-ai/dryforge-plugin (구 주소 https://github.com/prekuter/dryforge 는 리다이렉트)
 - 라이선스: Apache License 2.0 (전문: repo 루트의 LICENSE-APACHE-2.0)
-- 고정 버전(기준 커밋): v1.3.7 / 904f25742c9e5a36b09753a7f5ea8c26801b0fa9 (2026-09-27)
+- 고정 버전(기준 커밋): v1.3.11 / 07f092a54ad90f56d994bb902fa2a2394e0f14d0 (2026-11-29)
+  (이전 기준: v1.3.7 / 904f25742c9e5a36b09753a7f5ea8c26801b0fa9, 2026-09-27)
 - 편입 경로: 저장소의 `claude/skills/` (Claude Code 빌드 — 소스 `src/skills/`에
   `disable-model-invocation: true` + `allowed-tools` 두 줄만 추가된 것. references는
   소스와 바이트 동일).
+
+공공 AI 서비스 UI/UX 가이드라인 (참조 문서 — 편입 아님)
+-------------------------------------------------------
+- `.claude/skills/public-ai-ux/`는 「공공 AI 서비스 UI/UX 가이드라인」(2026.11.20 보완본)을
+  근거로 meta_harness가 **새로 작성한** 스킬이다. 설계 가이드라인 문장(코드·수준·한 줄 제목)은
+  색인 목적으로 원문을 옮겼고, 나머지 요건·패턴은 구현 관점으로 재구성했다(원문 쪽수 표기).
+  원문 PDF 자체는 저장소에 포함하지 않는다. 이 스킬은 법률 자문이 아니며 관계 법령과 기관의
+  개인정보·법무 검토를 대체하지 않는다.
 
 편입 범위
 ---------
@@ -28,6 +37,8 @@ meta_harness — 서드파티 편입 기록 (THIRD-PARTY NOTICE)
 변경 사항 (Apache-2.0 §4 고지)
 -----------------------------
 - vendored 스킬 파일 자체는 **한 글자도 수정하지 않았다**(원문 보존 = 상류 업데이트 용이).
+  이 선언은 기계로 강제된다: `scripts/check-vendor.mjs`가 `scripts/dryforge-manifest.json`의
+  파일별 SHA-256(31개)과 대조하고, `tests/harness-integrity.test.mjs`가 CI에서 매번 실행한다.
 - meta_harness와의 결합 규약은 스킬을 고치지 않고 **별도 파일**(`docs/dryforge-bridge.md`)과
   코어 CLAUDE.md의 §1 라우팅 한 줄 + §8 한 절로만 구현했다. 즉 동작 조정은 전부 스킬 바깥에 있다.
 
@@ -41,6 +52,14 @@ meta_harness — 서드파티 편입 기록 (THIRD-PARTY NOTICE)
   * 파괴적 git/fs: `git reset --hard`는 go가 **자기 생성한 `.dryforge/worktrees/`**
     (gitignore됨) 내부에서만 사용, 워크트리 제거는 `--force` 명시 회피. 안전·의도적.
 - 결론: 편입 승인. 상류 갱신 시 이 기록의 커밋 해시를 올리고 같은 스캔을 재실행할 것.
+- 2026-11-29 v1.3.7 → v1.3.11 갱신 감사:
+  * 편입 전 기존 사본이 v1.3.7 원문과 바이트 동일함을 확인(변조 없음).
+  * 변경분 = SKILL.md 3개의 frontmatter `allowed-tools` 한 줄씩뿐
+    (`Read, Edit, Write, Bash, Grep, Glob, Agent, AskUserQuestion` → `Read, Grep, Glob`).
+    references 28개는 바이트 동일. 상류 CHANGELOG v1.3.10: "편집과 명령이 첫 턴부터 사용자 권한
+    설정을 따른다" — 스킬 실행 중 Bash·Edit·Write 사전 승인이 사라지는 **권한 축소(보안 강화)**.
+  * v1.3.11 claude/skills 전수 재스캔(외부 네트워크·유출·숨은 지시 패턴): 없음.
+  * 결론: 갱신 승인. 결합 규약(docs/dryforge-bridge.md)의 delta 마커·first-cycle 분기 전제는 그대로 유효.
 
 라이선스 양립성
 ---------------
