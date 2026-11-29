@@ -26,6 +26,17 @@ meta_harness — 서드파티 편입 기록 (THIRD-PARTY NOTICE)
   원문 PDF 자체는 저장소에 포함하지 않는다. 이 스킬은 법률 자문이 아니며 관계 법령과 기관의
   개인정보·법무 검토를 대체하지 않는다.
 
+school-app-guard (배포 전 보안 점검 엔진 — 원문 편입, MIT)
+-------------------------------------------------------
+- 출처: https://github.com/namijini0403/school-app-guard (같은 저작자), 커밋 720e3b5
+  (720e3b533b6c9c4024dd8bd393678f2f6f98e7f9). 라이선스 MIT — `.claude/tools/school-app-guard/LICENSE`.
+- 편입: `src/scanner.mjs`·`src/policy.mjs`·`src/secret-rules.mjs`·`LICENSE`·`GUIDELINES.md`(원본 docs/GUIDELINES.md)를
+  무수정 편입. 파일별 LF 정규화 SHA-256은 `UPSTREAM.json`, 대조는 `tests/predeploy.test.mjs`.
+  로컬 웹 화면·CLI(server.mjs·cli.mjs·web/)는 편입하지 않았다 — 하네스는 `.claude/hooks/guard-deploy.mjs`로
+  같은 엔진을 배포 직전 게이트로만 쓴다(차단/확인 판정 규칙은 그 파일 머리말).
+- 감사: 의존성 0, 네트워크·자식 프로세스·동적 코드 없음(fs 읽기 전용 + 정규식). 엔진 자체는 결과에 원문·비밀값을
+  넣지 않는다.
+
 편입 범위
 ---------
 - 편입함: Dryforge `claude/skills/{ready,go,migration}/` 전체 (SKILL.md 3 + references 28 = 31개 파일)

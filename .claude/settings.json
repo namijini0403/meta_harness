@@ -1,5 +1,5 @@
 {
-  "_readme": "permissions.allow에 자주 쓰는 읽기전용·검증 명령을 등록해 권한 프롬프트를 줄인다. 접두 매칭은 ':*' — 예: 'Bash(npx tsc:*)', 'Bash(npx vitest run:*)', 'PowerShell(npm run build:*)'. 프로젝트에서 실제 쓰는 형태로 채울 것. hooks는 하네스 가드(.claude/hooks/README.md) — run-node.sh가 node를 찾는다(fnm·nvm·Volta·기본 설치) — 못 찾으면 차단하고 이유를 알린다.",
+  "_readme": "permissions.allow에 자주 쓰는 읽기전용·검증 명령을 등록해 권한 프롬프트를 줄인다. 접두 매칭은 ':*' — 예: 'Bash(npx tsc:*)', 'Bash(npx vitest run:*)', 'PowerShell(npm run build:*)'. 프로젝트에서 실제 쓰는 형태로 채울 것. hooks는 하네스 가드(.claude/hooks/README.md) — run-node.sh가 node를 찾는다(fnm·nvm·Volta·기본 설치) — 못 찾으면 차단하고 이유를 알린다. 배포 명령·MCP 배포 도구 직전엔 배포 전 보안 점검(guard-deploy)이 강제로 돈다.",
   "permissions": {
     "allow": []
   },
@@ -11,7 +11,17 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-node.sh\" guard-bash.mjs",
-            "timeout": 20
+            "timeout": 120
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*[Dd]eploy.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/run-node.sh\" guard-deploy.mjs",
+            "timeout": 120
           }
         ]
       },

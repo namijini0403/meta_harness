@@ -1,0 +1,29 @@
+{
+  "project": "school-app-guard",
+  "repo": "https://github.com/namijini0403/school-app-guard",
+  "commit": "720e3b533b6c9c4024dd8bd393678f2f6f98e7f9",
+  "license": "MIT",
+  "note": "원문 무수정 편입(GUIDELINES.md = 원본 docs/GUIDELINES.md). 해시는 LF 정규화 SHA-256. 갱신 = 원본 교체 후 해시 재계산 + tests/predeploy.test.mjs 통과.",
+  "files": [
+    {
+      "path": "src/scanner.mjs",
+      "sha256": "8a1d4105408abebdf177507a4eceb26b35a8cb0e8ae1ebf9af6d023c6c645ffb"
+    },
+    {
+      "path": "src/policy.mjs",
+      "sha256": "e48aa918b004508713d1ed1edac1c4c533a5174edea5a913fdb216adccffe21b"
+    },
+    {
+      "path": "src/secret-rules.mjs",
+      "sha256": "cc7115a2226a40d49c1a0ebf3f0e249c8c6df25f10d8704282ea50cfd73e7d7b"
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "9e8851cb1faf452bb9cb3154a056bb4c33d656b8a80baf36f1bd11d1cac2dab1"
+    },
+    {
+      "path": "GUIDELINES.md",
+      "sha256": "e26c4337bfa3bd7097b6fe77628c95dd8242d6ff9707a79db7c75702129362a5"
+    }
+  ]
+}

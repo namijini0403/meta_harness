@@ -2,6 +2,7 @@
 // PreToolUse(Bash|PowerShell) 가드 — 하네스 규칙 중 "명령 문자열만 보고 판정할 수 있는 것"을 실행 직전에 강제한다.
 //   차단(exit 2 → 사유가 Claude에게 감): 일괄 staging, git 훅 우회, 형식이 깨진 공공 AI 원장 상태의 커밋, 해석 불가 입력
 //   사용자 확인(ask → 사유가 사용자에게 보임): 원격 히스토리 덮어쓰기, 작업 손실 git 명령, 광역 삭제, 파괴적 DB 명령
+//   배포 명령(vercel·netlify·firebase·railway·fly·wrangler 등 + deploy-gate.conf trigger): 배포 전 보안 점검(guard-deploy.mjs)을 강제 실행 → 차단 또는 확인
 // 이 훅은 셸 파서도 보안 샌드박스도 아니다 — 별칭·인코딩·스크립트 파일 경유 실행은 보지 못한다(하네스 규칙은 그대로 유효).
 // 입력 본문(명령·메시지)은 출력하지 않는다. 설명: .claude/hooks/README.md
 import { existsSync } from 'node:fs';
@@ -148,13 +149,55 @@ function checkLedger(projectDir, r) {
   }
 }
 
-export function evaluate(cmd, projectDir) {
-  const r = { block: [], ask: [] };
+// ── 배포 명령 감지 → 배포 전 보안 점검(guard-deploy.mjs) 강제 ──
+const DEPLOY_CLI = {
+  vercel: (a) => !a[0] || a[0].startsWith('-') || ['deploy', 'redeploy', 'promote'].includes(a[0]),
+  netlify: (a) => a[0] === 'deploy', ntl: (a) => a[0] === 'deploy',
+  firebase: (a) => /deploy$/.test(a[0] ?? ''),
+  railway: (a) => ['up', 'redeploy'].includes(a[0]),
+  fly: (a) => a[0] === 'deploy', flyctl: (a) => a[0] === 'deploy',
+  wrangler: (a) => ['deploy', 'publish'].includes(a[0]) || (a[0] === 'pages' && ['deploy', 'publish'].includes(a[1])),
+  surge: (a) => !['login', 'logout', 'whoami', 'list', 'token', 'help', '--help'].includes(a[0]),
+  'gh-pages': () => true,
+  gcloud: (a) => a.includes('deploy'),
+  eb: (a) => a[0] === 'deploy', amplify: (a) => a[0] === 'publish',
+  serverless: (a) => a[0] === 'deploy', sls: (a) => a[0] === 'deploy', cdk: (a) => a[0] === 'deploy', sam: (a) => a[0] === 'deploy',
+  pulumi: (a) => a[0] === 'up', terraform: (a) => a[0] === 'apply',
+  supabase: (a) => (a[0] === 'functions' && a[1] === 'deploy') || (a[0] === 'db' && a[1] === 'push'),
+};
+const RUNNER = new Set(['npx', 'bunx', 'pnpx', 'dlx', 'exec', 'pnpm', 'yarn', 'bun', 'npm']);
+export function isDeploy(seg, triggers = []) {
+  const text = seg.join(' ');
+  if (triggers.some((re) => re.test(text))) return true;
+  const toks = seg.map(base);
+  // npm/pnpm/yarn/bun run deploy*
+  const ri = toks.findIndex((t) => ['npm', 'pnpm', 'yarn', 'bun'].includes(t));
+  if (ri >= 0) {
+    const rest = seg.slice(ri + 1).filter((t) => !t.startsWith('-'));
+    const script = rest[0] === 'run' || rest[0] === 'run-script' ? rest[1] : rest[0];
+    if (/^(deploy|release)(:|$)/i.test(script ?? '')) return true;
+  }
+  let i = 0;
+  while (i < toks.length && (RUNNER.has(toks[i]) || seg[i].startsWith('-') || /^[A-Z_]+=/.test(seg[i]))) i++;
+  const cli = toks[i];
+  if (cli && DEPLOY_CLI[cli]) {
+    const args = seg.slice(i + 1);
+    if (args.some((t) => ['--version', '-v', '--help', '-h', 'help'].includes(t))) return false;
+    return DEPLOY_CLI[cli](cli === 'vercel' ? args : args.filter((t) => !t.startsWith('-')));
+  }
+  const g = parseGit(seg);
+  if (g?.sub === 'push' && g.args.some((a) => ['heroku', 'dokku'].includes(a))) return true;
+  return false;
+}
+
+export function evaluate(cmd, projectDir, triggers = []) {
+  const r = { block: [], ask: [], deploy: false };
   let commit = false;
   for (const seg of segments(cmd)) {
     const g = parseGit(seg);
     if (g) { checkGit(g, r); if (g.sub === 'commit') commit = true; }
     checkDelete(seg, r);
+    if (isDeploy(seg, triggers)) r.deploy = true;
   }
   checkDb(cmd, r);
   if (commit && projectDir) checkLedger(projectDir, r);
@@ -166,13 +209,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   process.stdin.setEncoding('utf8');
   process.stdin.on('error', invalid);
   process.stdin.on('data', (c) => { raw += c; if (raw.length > MAX_INPUT) invalid(); });
-  process.stdin.on('end', () => {
+  process.stdin.on('end', async () => {
     let input;
     try { input = JSON.parse(raw); } catch { invalid(); }
     const cmd = input?.tool_input?.command;
     if (typeof cmd !== 'string') invalid();
     const projectDir = process.env.CLAUDE_PROJECT_DIR || (typeof input.cwd === 'string' ? input.cwd : process.cwd());
-    const r = evaluate(cmd, projectDir);
+    let gate = null;
+    try { gate = await import('./guard-deploy.mjs'); } catch { /* 아래에서 배포면 차단 */ }
+    const r = evaluate(cmd, projectDir, gate ? gate.readConf(projectDir).triggers : []);
+    if (r.deploy) {
+      if (!gate) r.block.push('배포 명령인데 배포 전 보안 점검(.claude/hooks/guard-deploy.mjs)을 불러오지 못했습니다 — 평가 못 한 검증은 실패입니다.');
+      else {
+        const g = await gate.runGate(projectDir);
+        if (g.deny.length) r.block.push(gate.denyMessage(g.deny));
+        else r.ask.push(...g.ask);
+      }
+    }
     if (r.block.length) block(r.block.join('\n'));
     if (r.ask.length) {
       process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: `[하네스 확인] ${[...new Set(r.ask)].join(' / ')}` } }));

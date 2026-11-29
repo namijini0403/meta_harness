@@ -9,7 +9,9 @@
 
 - `guard-bash.mjs` (Bash·PowerShell): 일괄 `git add`·훅 우회·깨진 공공 AI 원장 커밋 **차단** / 강제 푸시·작업 손실 git 명령·광역 삭제·파괴적 DB 명령 **사용자 확인**.
 - `guard-write.mjs` (Write·Edit 계열): 소스 파일 비밀값 하드코딩 **차단** / gitignore 안 된 `.env`·편입 스킬 수정·결정 기록 고쳐 쓰기 **사용자 확인**.
-- `run-node.sh`: node 탐색 런처(fnm·nvm·Volta) — 못 찾으면 차단. 회귀 테스트 `tests/hooks.test.mjs`.
+- `guard-deploy.mjs` (배포 명령·MCP 배포 도구 직전): school-app-guard 규칙으로 **배포 전 보안 점검 강제** — 구조 차단·실제 비밀값은 **차단**, 나머지는 **사용자 확인**(승인 상태 없음).
+- `run-node.sh`: node 탐색 런처(fnm·nvm·Volta) — 못 찾으면 차단. 회귀 테스트 `tests/hooks.test.mjs`·`tests/predeploy.test.mjs`.
+- **CI로 배포하는 프로젝트**는 배포 job 앞에 `node .claude/hooks/guard-deploy.mjs --ci`를 넣는다(차단 항목이 있으면 실패 → 배포 안 됨). 훅은 AI가 실행하는 명령만 보므로, 사람이 누르는 배포 경로는 이 단계가 방벽이다.
 - 프로젝트 특화 규칙은 아래 예시처럼 **별도 항목으로 추가**한다(기본 가드를 지우지 말 것 — 약화는 §2 승인 대상).
 
 ### 1-1. 프로젝트별 추가 예시
