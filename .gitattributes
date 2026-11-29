@@ -1,0 +1,2 @@
+# 셸 스크립트는 LF 고정 — Windows(core.autocrlf=true)에서 CRLF로 체크아웃되면 bash가 실행하지 못해 가드 훅이 꺼진다
+*.sh text eol=lf

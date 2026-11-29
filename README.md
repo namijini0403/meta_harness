@@ -40,6 +40,7 @@ meta_harness/
 │   ├─ risk-review/           ←   고위험 작업 독립 검증 (blind reviewer + 예상 못 한 시험)
 │   ├─ debug/ tdd/ verify/    ←   디버깅·테스트 우선·커밋 전 게이트
 │   ├─ ready/ go/ migration/  ←   큰 빌드 파이프라인: 의도 확정(ready)→증거 실행(go)·기존 코드 편입(migration) (외부 Dryforge 편입, Apache-2.0 — NOTICE)
+├─ .claude/hooks/ + settings.json ← ★ 가드 훅 (기본 켜짐): 일괄 add·훅 우회·비밀값 하드코딩·깨진 AI 원장 커밋은 차단, 강제 푸시·광역 삭제·파괴적 DB 명령은 사용자 확인
 ├─ docs/                      ← 템플릿: 계획서·마스터플랜·검증 루프·자동화 게이트·합리화 방지표·결정 로그 + dryforge-bridge(파이프라인 결합 규약)
 ├─ NOTICE · LICENSE-APACHE-2.0 ← Dryforge 편입 귀속·감사·라이선스 (나머지 repo는 MIT)
 ├─ scripts/check-placeholders.mjs ← 설치 자가검증
