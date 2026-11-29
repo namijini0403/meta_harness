@@ -1,0 +1,3 @@
+# 오탐 예외 — 지문 단위로만 등록한다(규칙·경로 통째 예외 금지). 실제 비밀값은 예외가 아니라 폐기·재발급 대상.
+# 2026-11-30: feat/guard-hooks 첫 커밋의 tests/hooks.test.mjs 가짜 테스트 키(실행 시 생성 방식으로 교체됨)
+4272ad7c31921c0e0830eb8c88a4f2deec8c2c13:tests/hooks.test.mjs:generic-api-key:115

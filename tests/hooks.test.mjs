@@ -19,6 +19,8 @@ function run(script, input, projectDir) {
   return { ...r, decision };
 }
 const empty = () => mkdtempSync(join(tmpdir(), 'hook-test-'));
+// 키처럼 생긴 문자열을 실행 시에만 만든다 — 소스에 고엔트로피 리터럴이 없어야 Gitleaks(generic-api-key)가 오탐하지 않는다
+const synth = (n) => Array.from({ length: n }, (_, i) => (i % 2 ? String((i * 7) % 10) : String.fromCharCode(65 + ((i * 11) % 26)))).join('');
 const bash = (command, dir = empty()) => run(BASH, JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), dir);
 const write = (file_path, content, dir = empty(), extra = {}) =>
   run(WRITE, JSON.stringify({ tool_name: 'Write', tool_input: { file_path, content, ...extra } }), dir);
@@ -112,9 +114,9 @@ test('commit is blocked when the public AI ledger is malformed, allowed when wel
 });
 
 test('hardcoded secrets are blocked in source files without echoing the value', () => {
-  const key = ['sk', 'ant', 'api03', 'Q7f2Lm9TzR4vB8nK1wYc5HdJ6pE3sA0u'].join('-');
-  const aws = 'AKIA' + 'Q7F2LM9TZR4VB8NK';
-  const gh = 'ghp' + '_' + 'Q7f2Lm9TzR4vB8nK1wYc5HdJ6pE3sA0uXq1w';
+  const key = ['sk', 'ant', 'api03', synth(32)].join('-');
+  const aws = 'AKIA' + synth(16);
+  const gh = 'ghp' + '_' + synth(36);
   const pem = '-----BEGIN ' + 'RSA PRIVATE KEY-----';
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
   const serviceRole = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ iss: 'supabase', role: 'service_role' })}.c2lnbmF0dXJlc2lnbmF0dXJl`;
@@ -135,7 +137,7 @@ test('placeholders, anon keys and env files are not treated as leaks', () => {
   }
   const dir = empty();
   spawnSync('git', ['init', '-q'], { cwd: dir });
-  const aws = 'AKIA' + 'Q7F2LM9TZR4VB8NK';
+  const aws = 'AKIA' + synth(16);
   assert.equal(write(join(dir, '.env'), `AWS_KEY=${aws}`, dir).decision, 'ask', '.env not gitignored → ask');
   writeFileSync(join(dir, '.gitignore'), '.env\n.env.*\n!.env.example\n');
   assert.equal(write(join(dir, '.env'), `AWS_KEY=${aws}`, dir).decision, 'pass', 'gitignored .env is the right place');

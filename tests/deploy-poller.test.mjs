@@ -23,7 +23,8 @@ test('deployment poller bounds requests, rejects redirects and hides markers', a
   const base = `http://127.0.0.1:${server.address().port}`;
   const options = ['--marker','private-marker','--timeout','0.2','--interval','0.01'];
   try {
-    const good = await run([base, ...options]); assert.equal(good.code, 0); assert.ok(!good.output.includes('private-marker'));
+    // 성공 경로는 여유 있는 timeout — 0.2s는 부하 걸린 CI 러너에서 첫 요청 전에 만료돼 간헐 실패했다(2026-11-30)
+    const good = await run([base, '--marker','private-marker','--timeout','2','--interval','0.01']); assert.equal(good.code, 0); assert.ok(!good.output.includes('private-marker'));
     for (const path of ['/hang','/redirect','/big']) {
       const result = await run([base + path, ...options]);
       assert.equal(result.killed, false, path); assert.equal(result.code, 1, path);
