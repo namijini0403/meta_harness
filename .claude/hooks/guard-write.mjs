@@ -68,6 +68,10 @@ export function evaluate(input, projectDir) {
     r.ask.push(`${rel}은(는) 감사된 외부 편입 원문(Dryforge, Apache-2.0)입니다 — 수정하면 NOTICE의 '원문 무수정'이 깨지고 check-vendor가 실패합니다. 동작을 바꾸려면 docs/dryforge-bridge.md에 적고, 상류 갱신이면 bridge §10 절차를 따르세요.`);
   }
 
+  if (/^\.claude\/tools\/school-app-guard\//.test(rel)) {
+    r.ask.push(`${rel}은(는) 배포 전 보안 점검 엔진(school-app-guard 원문, MIT) 편입본입니다 — 수정하면 UPSTREAM.json 해시 검사가 실패하고 점검 기준이 원본과 달라집니다. 규칙을 바꾸려면 원본 저장소를 고친 뒤 다시 편입하세요.`);
+  }
+
   if (/^docs\/decisions\/(?!TEMPLATE\.md$)[^/]+\.md$/.test(rel) && existsSync(abs)) {
     const supersedeOnly = typeof ti.old_string === 'string' && typeof ti.new_string === 'string' &&
       ti.new_string.includes(ti.old_string) && /SUPERSEDED/.test(ti.new_string.replace(ti.old_string, ''));

@@ -47,6 +47,8 @@ meta_harness 스타터킷을 실제 프로젝트 하네스로 전환한다. **�
 5. 킷 메타 정리: 새 프로젝트면 README를 프로젝트 소개로 교체, HARNESS.md는 docs/로 이동 또는 삭제(원본은 repo).
 6. **AI 기능이 있거나 계획돼 있으면 (공공 AI UI/UX)**: `.claude/skills/public-ai-ux/references/ledger-template.md` → `docs/public-ai-ux-compliance.md` 복사, CLAUDE.md §3 명령 블록에 `node .claude/skills/public-ai-ux/verifiers/check-ledger.mjs` 추가. 원장의 "서비스 정보"(운영 기관·AI 없이 이용하는 경로·담당자 연결·권리 구제 담당 기관)는 코드로 알 수 없으므로 쉬운 말로 묻는다: *"AI 대신 사람에게 문의하고 싶은 분을 위한 연락처나 경로가 있나요?"* 모르면 비워 두고 `미충족`으로 남긴다(지어내지 않는다 — 검증기가 완료를 막는다). AI 기능이 전혀 없으면 원장은 만들지 않고 §3의 해당 플레이스홀더 줄만 삭제한다(스킬은 유지 — 나중에 AI를 붙이면 그때 발동).
 
+7. **배포 전 보안 점검 준비**: 학생·학교 데이터를 다루는 앱이면 `.claude/tools/school-app-review-template.md` → `docs/school-app-review.md` 복사 후 10문항을 쉬운 말로 묻는다(예: *"상담 내용이나 건강·가정 이야기 원문을 AI가 읽게 되나요?"*). 모르면 `모름`으로 둔다 — 지어내지 않는다. 배포가 git push로 자동 진행되는 프로젝트(Vercel·Netlify 연동 등)면 `.claude/hooks/deploy-gate.conf`에 `trigger:` 줄을 추가한다(안 하면 점검 없이 배포된다).
+
 ## 4. 설치 검증 (완료 선언 전)
 
 - [ ] `node scripts/check-placeholders.mjs` → 0건
@@ -55,7 +57,8 @@ meta_harness 스타터킷을 실제 프로젝트 하네스로 전환한다. **�
 - [ ] `.dryforge/status.json` = `{ "initialized": true }` 존재, `.gitignore`에 `.dryforge/` (큰 빌드 파이프라인 delta 보호)
 - [ ] `node scripts/check-vendor.mjs` → 통과 (편입 스킬이 감사된 원문 그대로)
 - [ ] 가드 훅이 이 컴퓨터에서 실제로 돈다: `echo '{"tool_input":{"command":"git add -A"}}' | bash .claude/hooks/run-node.sh guard-bash.mjs` → 차단 메시지 + 종료코드 2. "node를 찾지 못해" 메시지가 나오면 Node.js 설치(또는 `HARNESS_NODE` 설정)를 사용자에게 안내 — 훅이 꺼진 채 "설치 완료"라고 말하지 않는다
-- [ ] `node --test tests/hooks.test.mjs` 통과 (tests/를 지우지 않았다면 — 가드 훅 회귀 테스트)
+- [ ] `node --test tests/hooks.test.mjs tests/predeploy.test.mjs` 통과 (tests/를 지우지 않았다면 — 가드 훅·배포 전 점검 회귀 테스트)
+- [ ] `node .claude/hooks/guard-deploy.mjs --check`가 끝까지 돈다(종료코드 1=확인 필요가 정상, 2=차단 항목 있음 — 차단 항목은 사용자에게 쉬운 말로 보고)
 - [ ] AI 기능이 있으면: `docs/public-ai-ux-compliance.md` 존재, `check-ledger.mjs --draft`가 형식 오류 없이 돈다(미충족은 이후 구현으로 채움 — 사용자에게 "아직 채워야 할 법적 필수 화면 N개"로 쉽게 보고)
 - [ ] 사용자에게 완성본을 **쉬운 말로 요약 보고** 후 승인 → 첫 커밋
 - [ ] 이 스킬 폴더(`.claude/skills/init-harness/`) 삭제 (일회용)

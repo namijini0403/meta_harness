@@ -11,6 +11,8 @@ description: 배포·배포 검증 규약 — "배포해줘", "인터넷에서 �
 
 1. **첫 배포는 관리형 플랫폼 권장**: Railway, Vercel, Render 등 관리형 플랫폼을 우선 제안한다. 직접 서버(VPS 등)를 구축·운영하는 방식은 초보 사용자에게 유지보수 부담이 너무 크므로, 사용자가 명시적으로 원하지 않는 한 권하지 않는다.
 2. **배포 전 점검**:
+   - **배포 전 보안 점검은 자동으로 강제된다**: 배포 명령(vercel·netlify·firebase·railway·fly·wrangler·gh-pages·`npm run deploy` 등)이나 MCP 배포 도구를 실행하면 직전에 `.claude/hooks/guard-deploy.mjs`가 school-app-guard 규칙(비밀값·원문 로깅·HTML 삽입·셸 실행·학생 식별정보 + 데이터 사용 설문 `docs/school-app-review.md`)으로 검사한다. **차단**(실제 비밀값 노출, 상담 원문×AI·학생 정보 공개 접근)이면 고치기 전엔 배포하지 않는다. **확인 창**이 뜨면 결과를 쉬운 말로 설명하고 사용자가 결정한다 — "점검이 통과했다"고 말하지 않는다(이 도구엔 승인 상태가 없다). 자세한 위치: `node .claude/hooks/guard-deploy.mjs --check`.
+   - git push만으로 자동 배포되는 프로젝트(Vercel·Netlify 연동)나 대시보드 배포는 명령이 안 보이므로 훅이 못 잡는다 → `.claude/hooks/deploy-gate.conf`에 `trigger:` 한 줄을 넣고, 대시보드 배포 전에는 `--check`를 직접 돌린다.
    - secrets-basics 스킬 절차로 키 하드코딩·`.env` 노출 여부를 확인한다.
    - 이번 배포에 기존 인증·DB 구조에 영향을 주는 변경이 섞여 있으면, auth-basics/safe-db 스킬의 승인 절차를 먼저 거쳤는지 확인한다.
    - 배포 대상이 처음 공개되는 것이라면 학생 데이터 노출 여부(student-privacy 스킬 6번)도 함께 점검한다.
