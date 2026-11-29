@@ -1,7 +1,7 @@
 # packs — 선택 모듈 카탈로그
 
 > 코어(CLAUDE.md + .claude/ + docs/)는 필수. 팩은 **필요한 것만 골라 프로젝트에 넣고, 안 쓰면 폴더째 삭제**한다.
-> ⚠️ 초보가 자주 다치는 영역(DB·인증·비밀값·배포·학생 데이터·고위험 검증)은 팩이 아니라 **기본 스킬**(`.claude/skills/safe-db`·`auth-basics`·`secrets-basics`·`deploy-check`·`student-privacy`·`risk-review`)이다 — 항상 설치돼 있고 필요할 때만 로드되므로 선택할 필요가 없다.
+> ⚠️ 초보가 자주 다치는 영역(DB·인증·비밀값·배포·학생 데이터·AI 기능 화면·고위험 검증)은 팩이 아니라 **기본 스킬**(`.claude/skills/safe-db`·`auth-basics`·`secrets-basics`·`deploy-check`·`student-privacy`·`public-ai-ux`·`risk-review`)이다 — 항상 설치돼 있고 필요할 때만 로드되므로 선택할 필요가 없다.
 > 나중에 필요해지면 meta_harness repo에서 해당 팩만 다시 복사하면 된다 — 팩은 서로 **하드 의존 없음**(단독 설치·제거 가능. db-analytics ↔ security-privacy처럼 "병용 권장" 소프트 참조만 있음).
 
 ## 설치 / 제거
