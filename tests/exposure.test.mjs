@@ -215,12 +215,15 @@ test('fallbacks are found in any project, not only web apps, and test folders ar
 
 // ── 환경변수 통째 출력 ──
 test('dumping the whole environment from code blocks deploy', () => {
-  for (const src of ['console.log(process.env);\n', 'console.log("env", JSON.stringify(process.env, null, 2));\n', 'app.get("/debug", (req, res) => res.json(process.env));\n', 'print(os.environ)\n', 'logging.info("env %s", dict(os.environ))\n']) {
+  for (const src of ['console.log(process.env);\n', 'console.log("env", JSON.stringify(process.env, null, 2));\n', 'app.get("/debug", (req, res) => res.json(process.env));\n', 'print(os.environ)\n', 'logging.info("env %s", dict(os.environ))\n',
+    'console.log({ ...process.env });\n', 'logger.info({ msg: "boot", env: process.env });\n', 'console.table(Object.entries(process.env));\n', 'const dump = JSON.stringify(process.env);\nfs.writeFileSync("env.json", dump);\n',
+    'console.debug(util.inspect(process.env));\n', 'open("e.json","w").write(json.dumps(dict(os.environ)))\n']) {
     const r = checkExposure(project({ 'src/debug.js': src }));
     assert.deepEqual(r.details.map((d) => d.id), ['EXPOSURE_ENV_DUMP'], src);
     assert.equal(r.deny.length, 1);
   }
-  for (const src of ['console.log(process.env.NODE_ENV);\n', 'console.log("set:", Boolean(process.env.ADMIN_TOKEN));\n', 'const { PORT } = process.env;\n']) {
+  for (const src of ['console.log(process.env.NODE_ENV);\n', 'console.log("set:", Boolean(process.env.ADMIN_TOKEN));\n', 'const { PORT } = process.env;\n',
+    'console.log("vars:", Object.keys(process.env).length);\n', 'logger.info("port", process.env["PORT"]);\n', 'console.log(process.env?.NODE_ENV);\n', 'console.log("ok"); const env = process.env;\n']) {
     assert.deepEqual(checkExposure(project({ 'src/ok.js': src })).details, [], src);
   }
 });

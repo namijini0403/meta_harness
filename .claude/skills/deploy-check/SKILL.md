@@ -14,7 +14,7 @@ description: 배포·배포 검증 규약 — "배포해줘", "인터넷에서 �
    - **배포 전 보안 점검은 자동으로 강제된다**: 배포 명령(vercel·netlify·firebase·railway·fly·wrangler·gh-pages·`npm run deploy` 등)이나 MCP 배포 도구를 실행하면 직전에 `.claude/hooks/guard-deploy.mjs`가 school-app-guard 규칙(비밀값·원문 로깅·HTML 삽입·셸 실행·학생 식별정보 + 데이터 사용 설문 `docs/school-app-review.md`)으로 검사한다. **차단**(실제 비밀값 노출, 상담 원문×AI·학생 정보 공개 접근)이면 고치기 전엔 배포하지 않는다. **확인 창**이 뜨면 결과를 쉬운 말로 설명하고 사용자가 결정한다 — "점검이 통과했다"고 말하지 않는다(이 도구엔 승인 상태가 없다). 자세한 위치: `node .claude/hooks/guard-deploy.mjs --check`.
    - **공개 노출 점검도 같은 자리에서 강제된다**(`.claude/hooks/exposure-check.mjs`): 웹 앱인데 robots.txt가 없거나, 유료 API(AI·번역 등)를 부르는데 하루 호출 상한 확인이 없으면 **차단**이다. 확인표 `docs/exposure-review.md`(템플릿 `.claude/tools/exposure-review-template.md`)가 없거나 `모름`이 남아 있으면 확인 창에 표시된다 — 고치는 방법은 exposure-guard 스킬.
    - **저장소를 거치지 않는 배포는 막힌다**: `railway up` 같은 올리는 배포는 커밋 안 된 변경·push 안 된 커밋이 있으면 차단된다. 먼저 커밋·push한 뒤 **그 커밋을** 배포한다. git 밖에서 따로 챙기는 파일(seed 자료·`data/`·참조용 SQLite DB 등)은 `docs/deploy-assets.md`(템플릿 `.claude/tools/deploy-assets-template.md`)에 적는다. 그런 파일이 있는 앱은 `railway up --no-gitignore`로 올리고, 이때 이 문서가 없거나 비어 있으면 배포가 차단된다.
-   - **환경변수는 통째로 출력하지 않는다**: `printenv`·`railway variables`(전체)·`console.log(process.env)`는 차단된다. 비밀 이름에 코드 속 대체값(`|| "0143"`)이 있어도 배포가 차단된다.
+   - **환경변수는 통째로 출력하지 않는다**: `printenv`·`railway variables`(전체) 같은 명령은 실행 전에 사용자 확인을 받고, 코드 속 `console.log(process.env)`·`JSON.stringify(process.env)`는 배포가 차단된다. 비밀 이름에 코드 속 대체값(`|| "0143"`)이 있어도 배포가 차단된다.
    - git push만으로 자동 배포되는 프로젝트(Vercel·Netlify 연동)나 대시보드 배포는 명령이 안 보이므로 훅이 못 잡는다 → `.claude/hooks/deploy-gate.conf`에 `trigger:` 한 줄을 넣고, 대시보드 배포 전에는 `--check`를 직접 돌린다.
    - secrets-basics 스킬 절차로 키 하드코딩·`.env` 노출 여부를 확인한다.
    - 이번 배포에 기존 인증·DB 구조에 영향을 주는 변경이 섞여 있으면, auth-basics/safe-db 스킬의 승인 절차를 먼저 거쳤는지 확인한다.

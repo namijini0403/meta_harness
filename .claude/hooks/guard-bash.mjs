@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // PreToolUse(Bash|PowerShell) 가드 — 하네스 규칙 중 "명령 문자열만 보고 판정할 수 있는 것"을 실행 직전에 강제한다.
 //   차단(exit 2 → 사유가 Claude에게 감): 일괄 staging, git 훅 우회, 형식이 깨진 공공 AI 원장 상태의 커밋, 해석 불가 입력
-//   사용자 확인(ask → 사유가 사용자에게 보임): 원격 히스토리 덮어쓰기, 작업 손실 git 명령, 광역 삭제, 파괴적 DB 명령
-//   환경변수 통째 출력(printenv·env·railway variables·Get-ChildItem env:·console.log(process.env))은 차단 — 모든 비밀값이 대화 기록에 남는다
+//   사용자 확인(ask → 사유가 사용자에게 보임): 원격 히스토리 덮어쓰기, 작업 손실 git 명령, 광역 삭제, 파괴적 DB 명령,
+//     환경변수 통째 출력(printenv·맨 env·set·export -p·railway variables 전체·railway run env·Get-ChildItem env:·node -e "console.log(process.env)") — 모든 비밀값이 대화 기록에 남는다
 //   "올리는" 배포(railway up 등) 직전에는 커밋·push 여부도 확인 → 커밋 안 된 변경·push 안 된 커밋·upstream 없음이면 차단(저장소≠운영 방지),
 //   railway up --no-gitignore면 git 밖 필수 파일 목록(docs/deploy-assets.md)도 확인
 //   배포 명령(vercel·netlify·firebase·railway·fly·wrangler 등 + deploy-gate.conf trigger): 배포 전 보안 점검(guard-deploy.mjs)을 강제 실행 → 차단 또는 확인
@@ -111,8 +111,11 @@ function checkDelete(seg, r) {
   if (recursive && targets.some(BROAD_TARGET)) r.ask.push('광역 삭제(폴더 전체·홈·드라이브·.git) — 파일이 휴지통을 거치지 않고 영구히 사라집니다. 삭제 대상을 구체적인 경로로 좁힐 수 있는지 먼저 확인하세요.');
 }
 
-// ── 환경변수 통째 출력: printenv · env · export -p · set · railway variables · Get-ChildItem env: · console.log(process.env) ──
-const ENV_DUMP_MSG = '환경변수 전체 출력 금지 — 모든 비밀값(PIN·키·토큰)이 화면과 대화 기록에 한꺼번에 남습니다. 필요한 변수 이름 하나만, 값이 아니라 "설정됨/길이"로 확인하세요(예: node -e "console.log(Boolean(process.env.NAME))"). railway variables는 대시보드에서 이름만 보세요.';
+// ── 환경변수 통째 출력: printenv · env · export -p · set · railway variables · railway run env · Get-ChildItem env: · console.log(process.env) ──
+// 사용자 확인(ask): 출력은 대화 기록에 남지만 되돌릴 수 없는 작업은 아니므로 막지 않고 묻는다. 코드 속 출력(console.log(process.env))은 배포 전 점검이 차단한다.
+const ENV_DUMP_MSG = '환경변수 전체 출력 — 모든 비밀값(PIN·키·토큰)이 화면과 대화 기록에 한꺼번에 남습니다. 보통은 필요한 변수 이름 하나만, 값이 아니라 "설정됨/길이"로 확인하면 됩니다(예: node -e "console.log(Boolean(process.env.NAME))", railway variables는 대시보드에서 이름만). 정말 전체가 필요할 때만 승인하세요.';
+const RAILWAY_VAR_WRITE = new Set(['set', 'delete', 'remove', 'rm', 'unset']);
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ENV_DUMP_INLINE = /\b(?:console\.\w+|print|pprint)\(\s*(?:JSON\.stringify\(\s*|dict\(\s*)?(?:process\.env|os\.environ)\s*[,)]|\/proc\/[\w/]*\/environ\b|\[Environment\]::GetEnvironmentVariables\(/i;
 function envDumpSeg(seg) {
   let i = 0;
@@ -127,7 +130,18 @@ function envDumpSeg(seg) {
   if (['get-childitem', 'gci', 'ls', 'dir', 'get-item', 'gi'].includes(cmd)) return args.some((a) => /^\$?env:[\\/]?\*?$/i.test(a));
   if (cmd === 'railway') {
     const sub = positional[0];
-    if (['variables', 'variable', 'vars', 'var'].includes(sub)) return !args.some((a) => /^--set(-from-stdin)?(=|$)/.test(a));
+    if (['variables', 'variable', 'vars', 'var'].includes(sub)) {
+      if (args.some((a) => /^--(set|set-from-stdin|delete|remove)(=|$)/.test(a))) return false; // 값 넣기·지우기
+      // 옵션 값(--service web 등)을 빼고 남은 위치 인자: set/delete면 쓰기, list 뒤나 바로 뒤에 변수 이름이 있으면 그 이름만 보는 것
+      const rest = [];
+      for (let k = args.indexOf(sub) + 1; k < args.length; k++) {
+        if (args[k].startsWith('-')) { if (!args[k].includes('=') && /^--?(s|e|p|service|environment|project)$/.test(args[k])) k++; continue; }
+        rest.push(args[k]);
+      }
+      if (RAILWAY_VAR_WRITE.has((rest[0] ?? '').toLowerCase())) return false;
+      const names = rest[0] && ['list', 'ls', 'get'].includes(rest[0].toLowerCase()) ? rest.slice(1) : rest;
+      return !(names.length && names.every((n) => ENV_NAME.test(n)));
+    }
     if (['run', 'shell', 'ssh'].includes(sub)) {
       const tail = args.slice(args.indexOf(sub) + 1).filter((t) => !t.startsWith('-'));
       return tail.some((t) => base(t) === 'printenv') || (tail.length === 1 && base(tail[0]) === 'env');
@@ -228,13 +242,13 @@ export function evaluate(cmd, projectDir, triggers = []) {
     const g = parseGit(seg);
     if (g) { checkGit(g, r); if (g.sub === 'commit') commit = true; }
     checkDelete(seg, r);
-    if (envDumpSeg(seg)) r.block.push(ENV_DUMP_MSG);
+    if (envDumpSeg(seg)) r.ask.push(ENV_DUMP_MSG);
     if (isDeploy(seg, triggers)) {
       r.deploy = true;
       if (isUploadDeploy(seg, triggers)) { r.upload = true; if (seg.includes('--no-gitignore')) r.noGitignore = true; }
     }
   }
-  if (ENV_DUMP_INLINE.test(cmd)) r.block.push(ENV_DUMP_MSG);
+  if (ENV_DUMP_INLINE.test(cmd)) r.ask.push(ENV_DUMP_MSG);
   checkDb(cmd, r);
   if (commit && projectDir) checkLedger(projectDir, r);
   return r;

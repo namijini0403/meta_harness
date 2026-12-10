@@ -81,7 +81,12 @@ export function findSecretFallbacks(text, { spring = false } = {}) {
 
 // ── 환경변수 통째 출력: 로그·응답에 모든 비밀이 한꺼번에 실린다 ──
 const ENV_DUMP = [
-  /\b(?:console|logger|log)\.\w+\(\s*(?:['"`][^'"`]*['"`]\s*,\s*)?(?:JSON\.stringify\(\s*|util\.inspect\(\s*)?(?:process\.env|import\.meta\.env)\s*[,)]/,
+  // 로그 호출 인자 어디에든 환경변수 객체 통째(process.env 뒤에 .NAME·[NAME]이 없는 것): console.log(process.env), logger.info({ env: process.env }), console.log({ ...process.env })
+  // Object.keys(process.env)는 이름만이라 제외
+  /\b(?:console|logger|log)\.\w+\([^\n;]*?(?<!Object\.keys\(\s*)(?<![\w$])(?<![\w$)\]]\.)(?:process\.env|import\.meta\.env)(?![\w$]|\s*(?:\.|\[|\?\.))/,
+  // 어디서든 직렬화: JSON.stringify(process.env) · util.inspect(process.env) · json.dumps(os.environ)
+  /\b(?:JSON\.stringify|util\.inspect)\(\s*(?:\{\s*\.\.\.\s*)?(?:process\.env|import\.meta\.env)\s*[,)}]/,
+  /\bjson\.dumps\(\s*(?:dict\(\s*)?os\.environ\s*[,)]/,
   /\b(?:res|response|reply|ctx)\.(?:json|send|end|body)\s*[(=]\s*(?:JSON\.stringify\(\s*)?(?:\{\s*\.\.\.\s*)?process\.env\b/,
   /\bprint\(\s*(?:dict\(\s*)?os\.environ\s*[,)]/,
   /\b(?:logging|logger)\.\w+\(\s*(?:['"][^'"]*['"]\s*,\s*)?(?:dict\(\s*)?os\.environ\s*[,)]/,

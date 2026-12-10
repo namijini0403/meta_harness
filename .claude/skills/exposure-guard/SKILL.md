@@ -28,7 +28,7 @@ description: 공개 노출·봇·비용 방어 규약 — 인터넷에서 열리
 - **배포는 저장소를 거친다.** 내 컴퓨터에서 바로 올린 버전은 나중에 원본을 찾을 수 없고, 공통 보안 수정을 한 번에 넣을 수도 없다. 저장소에 없는 코드로 운영 중인 앱을 발견하면 사용자에게 알린다.
 - **올리는 배포는 커밋·push 뒤에만 한다.** `railway up` 같은 명령 직전에 훅이 커밋 안 된 변경·push 안 된 커밋·원격 없는 브랜치를 찾아 막는다(저장소≠운영 방지). 커밋·push한 뒤 그 커밋을 배포한다. git 밖에서 따로 챙기는 필수 파일(seed·`data/`·참조 DB)은 `docs/deploy-assets.md`에 적고(템플릿 `.claude/tools/deploy-assets-template.md`) `railway up --no-gitignore`로 올린다 — 이때 문서가 없거나 비어 있으면 차단된다.
 - **비밀 성격 환경변수에 코드 속 기본값을 두지 않는다.** `process.env.ADMIN_PIN || "0143"`, `?? "..."`, 구조분해 기본값, `os.environ.get("SECRET_KEY", "...")`는 배포가 차단된다(PIN·PASSWORD·SECRET·TOKEN·KEY 이름일 때만 — PORT·HOST 같은 기본값은 정상). 값이 없으면 서버가 시작을 거부하게 한다.
-- **환경변수를 통째로 출력하지 않는다.** `printenv`·`env`·`railway variables`(전체 출력)·`Get-ChildItem env:`·`console.log(process.env)`는 명령·코드 단계에서 막힌다. 필요한 이름 하나의 "설정됨/길이"만 확인한다.
+- **환경변수를 통째로 출력하지 않는다.** `printenv`·맨 `env`·`set`·`railway variables`(전체)·`railway run env`·`Get-ChildItem env:` 명령은 실행 전에 사용자 확인을 받고, 코드 속 `console.log(process.env)`·`JSON.stringify(process.env)`·env 객체 통째 로그는 배포가 차단된다. 필요한 이름 하나의 "설정됨/길이"만 확인한다.
 - **Node 버전을 고정하고 개발용 패키지를 운영에서 뺀다.** `engines.node` 또는 `.nvmrc`가 없거나, 시험·검사 도구가 `dependencies`에 섞여 있으면 배포 전 확인 창에 뜬다.
 - **새 앱은 운영 등록까지가 배포다.** 비정상 접근 알림 서비스(school-watch)에 주소 등록, 담당자(직책·부서) 지정, 배포 약 50일 뒤 사용량 재점검 날짜 — 확인표의 마지막 3문항에 답한다.
 - **안 쓰는 앱은 내린다.** 수업이 끝난 앱이 학생 기록을 든 채 열려 있는 경우가 실제로 있었다. 내릴지, 저장된 자료를 지울지는 사용자가 결정한다(§2).
