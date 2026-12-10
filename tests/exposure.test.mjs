@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { checkExposure, exposureQuestions } from '../.claude/hooks/exposure-check.mjs';
-import { discoverRoutes, probe } from '../.claude/tools/exposure-probe.mjs';
+import { checkExposure, exposureQuestions, findSecretFallbacks } from '../.claude/hooks/exposure-check.mjs';
+import { addressKind, discoverRoutes, probe, readProbeAddresses } from '../.claude/tools/exposure-probe.mjs';
 
 // 공개 노출 점검 회귀 테스트 — 2026-12 학교 앱 사고에서 실제로 문제가 된 구조를 배포 전·후에 잡는지.
 const BASH = resolve('.claude/hooks/guard-bash.mjs');
@@ -42,9 +42,25 @@ test('a web app without robots.txt cannot deploy; adding one unblocks it', () =>
   const fixed = deploy(project({ 'server.mjs': SERVER, 'public/robots.txt': ROBOTS }));
   assert.equal(fixed.decision, 'ask');
   assert.match(fixed.reason, /공개 노출 확인표.*없음/);
-  // 서버 코드가 /robots.txt 를 직접 답하는 경우와 Next.js app/robots.ts 도 인정
-  assert.equal(deploy(project({ 'server.mjs': SERVER + 'const r = "/robots.txt";\n' })).decision, 'ask');
-  assert.equal(deploy(project({ 'package.json': '{"dependencies":{"next":"15"}}', 'app/robots.ts': 'export default () => ({})' })).decision, 'ask');
+  // 서버 코드가 /robots.txt 를 직접 답하는 경우와 Next.js app/robots.ts 도 인정 — 단, Disallow 규칙이 같은 파일에 있을 때만
+  assert.equal(deploy(project({ 'server.mjs': SERVER + 'app.get("/robots.txt", (q, r) => r.type("text").send("User-agent: *\\nDisallow: /"));\n' })).decision, 'ask');
+  assert.equal(deploy(project({ 'package.json': '{"dependencies":{"next":"15"}}', 'app/robots.ts': "export default () => ({ rules: { userAgent: '*', disallow: '/' } })" })).decision, 'ask');
+});
+
+test('robots.txt must actually disallow something: a file or route that merely exists does not pass', () => {
+  const bare = (extra) => deploy(project({ 'server.mjs': SERVER, ...extra }));
+  for (const extra of [{ 'public/robots.txt': '' }, { 'public/robots.txt': 'User-agent: *\nAllow: /\n' }, { 'public/robots.txt': 'User-agent: *\nDisallow:\n' }, { 'public/robots.txt': '# todo\n' }]) {
+    const r = bare(extra);
+    assert.equal(r.decision, 'deny', JSON.stringify(extra));
+    assert.match(r.reason, /EXPOSURE_NO_ROBOTS.*Disallow/);
+  }
+  // 문자열 "/robots.txt"만 있고 규칙이 없는 코드 · 규칙 없는 app/robots.ts
+  assert.equal(bare({ 'lib/skip.mjs': 'export const PUBLIC = ["/robots.txt", "/health"];\n' }).decision, 'deny');
+  assert.equal(deploy(project({ 'package.json': '{"dependencies":{"next":"15"}}', 'app/robots.ts': 'export default () => ({})' })).decision, 'deny');
+  // 허용 범위를 적는 공개 사이트도 Disallow 줄은 둔다
+  assert.equal(bare({ 'public/robots.txt': 'User-agent: *\nAllow: /\nDisallow: /admin\n' }).decision, 'ask');
+  // 규칙이 있는 파일이 하나라도 있으면 통과(다른 곳의 빈 파일은 상관없음)
+  assert.equal(bare({ 'public/robots.txt': ROBOTS, 'dist-copy/robots.txt': '' }).decision, 'ask');
 });
 
 test('a script-only project (no web surface) is not asked for robots.txt', () => {
@@ -133,7 +149,8 @@ test('probe fails on the incident shape: screen behind login, API wide open, no 
     assert.ok(!text.includes('kim'), 'response content is never printed');
     assert.ok(!/\/api\/health/.test(text), 'a health check is not data');
     assert.ok(!/\.env/.test(text), 'an HTML first screen on /.env is not a leak');
-    assert.match(r.warn.join('\n'), /없는 주소에도 200/);
+    assert.match(text, /없는 주소에도 200/, 'a 200 on an unknown path is a failure, not a warning');
+    assert.ok(!r.warn.some((w) => /없는 주소에도 200/.test(w)));
   } finally { await s.close(); }
 });
 
@@ -171,4 +188,229 @@ test('probe reports a really served .env, and an unreachable site is a failure n
   const dead = await probe('http://127.0.0.1:9', { projectDir: project(APP_SRC) });
   assert.equal(dead.fail.length, 1);
   assert.match(dead.fail[0], /접속하지 못했습니다/);
+});
+
+// ── 비밀 성격 환경변수의 코드 속 대체값 ──
+const FALLBACK_PIN = 'const pin = process.env.ADMIN_PIN || "0143";\n';
+test('a secret-like env var with a literal fallback blocks deploy, without printing the value', () => {
+  const files = { 'server.mjs': SERVER, 'public/robots.txt': ROBOTS };
+  const r = deploy(project({ ...files, 'lib/auth.mjs': FALLBACK_PIN }));
+  assert.equal(r.decision, 'deny');
+  assert.match(r.reason, /EXPOSURE_SECRET_FALLBACK — lib\/auth\.mjs:1/);
+  assert.match(r.reason, /ADMIN_PIN/);
+  assert.ok(!r.reason.includes('0143'), 'the fallback value is never printed');
+  assert.equal(deploy(project({ ...files, 'lib/auth.mjs': 'const pin = process.env.ADMIN_PIN;\nif (!pin) throw new Error("ADMIN_PIN required");\n' })).decision, 'ask');
+});
+
+test('fallback detection covers ??, destructuring, bracket access, chains and Python/Java, and ignores non-secret names', () => {
+  const names = (src, o) => findSecretFallbacks(src, o).map((h) => h.name);
+  assert.deepEqual(names('const k = process.env.API_KEY ?? \'dev-key\';'), ['API_KEY']);
+  assert.deepEqual(names('const { SESSION_SECRET = "x", PORT = 3000 } = process.env;'), ['SESSION_SECRET']);
+  assert.deepEqual(names('const t = process.env["AUTH_TOKEN"] || `abc`;'), ['AUTH_TOKEN']);
+  assert.deepEqual(names('const s = process.env.A_NAME || process.env.JWT_SECRET || "dev";'), ['JWT_SECRET']);
+  assert.deepEqual(names('process.env.TEACHER_PIN ||= "1234";'), ['TEACHER_PIN']);
+  assert.deepEqual(names('const s = import.meta.env.ADMIN_PASSWORD || "admin";'), ['ADMIN_PASSWORD']);
+  assert.deepEqual(names('PIN = os.environ.get("ADMIN_PIN", "0143")'), ['ADMIN_PIN']);
+  assert.deepEqual(names('KEY = os.getenv("SECRET_KEY") or "dev"'), ['SECRET_KEY']);
+  assert.deepEqual(names('@Value("${admin.pin:0143}")', { spring: true }), ['admin.pin']);
+  assert.deepEqual(names('System.getenv().getOrDefault("DB_PASSWORD", "root")'), ['DB_PASSWORD']);
+  assert.deepEqual(names('const adminPin = process.env.adminPin || "0000";'), ['adminPin']);
+  // 비밀이 아닌 기본값은 정상
+  assert.deepEqual(names('const port = process.env.PORT || "3000"; const host = process.env.HOST ?? "0.0.0.0"; const mode = process.env.NODE_ENV || "development";'), []);
+  assert.deepEqual(names('const { PORT = 8080, LOG_LEVEL = "info" } = process.env;'), []);
+  assert.deepEqual(names('const ttl = process.env.TOKEN_TTL || "3600"; const n = process.env.PIN_ATTEMPTS || "5"; const p = process.env.SECRET_FILE || "/run/secret";'), []);
+  assert.deepEqual(names('const k = process.env.NEXT_PUBLIC_MAPS_KEY || "x"; const e = process.env.ADMIN_PIN || "";'), []);
+  assert.deepEqual(names('// const pin = process.env.ADMIN_PIN || "0143";\n# KEY = os.environ.get("SECRET_KEY", "x")\n'), [], 'comments are not code');
+  assert.deepEqual(names('const pin = process.env.ADMIN_PIN;\nif (!pin) process.exit(1);'), []);
+});
+
+test('fallbacks are found in any project, not only web apps, and test folders are skipped', () => {
+  assert.equal(checkExposure(project({ 'cli.js': FALLBACK_PIN })).deny.length, 1);
+  assert.deepEqual(checkExposure(project({ 'tests/auth.test.js': FALLBACK_PIN, 'docs/a.js': FALLBACK_PIN })).details, []);
+});
+
+// ── 환경변수 통째 출력 ──
+test('dumping the whole environment from code blocks deploy', () => {
+  for (const src of ['console.log(process.env);\n', 'console.log("env", JSON.stringify(process.env, null, 2));\n', 'app.get("/debug", (req, res) => res.json(process.env));\n', 'print(os.environ)\n', 'logging.info("env %s", dict(os.environ))\n']) {
+    const r = checkExposure(project({ 'src/debug.js': src }));
+    assert.deepEqual(r.details.map((d) => d.id), ['EXPOSURE_ENV_DUMP'], src);
+    assert.equal(r.deny.length, 1);
+  }
+  for (const src of ['console.log(process.env.NODE_ENV);\n', 'console.log("set:", Boolean(process.env.ADMIN_TOKEN));\n', 'const { PORT } = process.env;\n']) {
+    assert.deepEqual(checkExposure(project({ 'src/ok.js': src })).details, [], src);
+  }
+});
+
+// ── Node 버전 고정 · 개발용 패키지 ──
+test('web apps must pin Node, and dev-only packages must not sit in dependencies', () => {
+  const ids = (files) => checkExposure(project({ 'public/robots.txt': ROBOTS, ...files })).details.map((d) => d.id).sort();
+  const pkg = (o) => JSON.stringify({ scripts: { start: 'node server.mjs' }, ...o });
+  assert.deepEqual(ids({ 'package.json': pkg({}), 'server.mjs': SERVER }), ['EXPOSURE_NODE_UNPINNED']);
+  assert.deepEqual(ids({ 'package.json': pkg({ engines: { node: '22.x' } }), 'server.mjs': SERVER }), []);
+  assert.deepEqual(ids({ 'package.json': pkg({}), '.nvmrc': '22\n', 'server.mjs': SERVER }), []);
+  assert.deepEqual(ids({ 'package.json': pkg({ engines: { node: '>=18' } }), 'server.mjs': SERVER }), ['EXPOSURE_NODE_UNPINNED'], 'an open range is not a pin');
+  assert.deepEqual(ids({ 'package.json': pkg({ engines: { node: '22.x' }, dependencies: { express: '4', nodemon: '3', '@types/node': '22', eslint: '9' } }), 'server.mjs': SERVER }), ['EXPOSURE_DEV_DEPS_IN_PROD']);
+  assert.deepEqual(ids({ 'package.json': pkg({ engines: { node: '22.x' }, dependencies: { express: '4' }, devDependencies: { nodemon: '3' } }), 'server.mjs': SERVER }), []);
+  // Dockerfile: 한 단계에서 개발용까지 설치하면 확인, 개발용을 빼거나 단계를 나누면 통과
+  const docker = (body) => ids({ Dockerfile: body, 'server.mjs': SERVER });
+  assert.deepEqual(docker('FROM node:22\nCOPY . .\nRUN npm ci\nCMD ["node","server.mjs"]\n'), ['EXPOSURE_DEV_DEPS_IN_IMAGE']);
+  assert.deepEqual(docker('FROM node:22\nCOPY . .\nRUN npm ci --omit=dev\n'), []);
+  assert.deepEqual(docker('FROM node:22 AS build\nRUN npm ci && npm run build\nFROM node:22\nCOPY --from=build /app /app\n'), []);
+});
+test('node/dev-package findings are confirmations, never blockers', () => {
+  const dir = project({ 'package.json': JSON.stringify({ scripts: { start: 'node server.mjs' } }), 'server.mjs': SERVER, 'public/robots.txt': ROBOTS });
+  assert.equal(deploy(dir).decision, 'ask');
+  assert.equal(checkExposure(dir).deny.length, 0);
+});
+
+// ── 운영 문항 ──
+test('operations questions exist, and a "no" shows as high risk', () => {
+  const ids = exposureQuestions.map((q) => q.id);
+  for (const id of ['schoolWatchRegistered', 'ownerNamed', 'usageRecheck']) assert.ok(ids.includes(id), id);
+  assert.match(exposureQuestions.find((q) => q.id === 'schoolWatchRegistered').label, /school-watch/);
+  assert.match(exposureQuestions.find((q) => q.id === 'usageRecheck').label, /50일/);
+  const base = { 'server.mjs': SERVER, 'public/robots.txt': ROBOTS };
+  const r = checkExposure(project({ ...base, 'docs/exposure-review.md': ledger({ schoolWatchRegistered: '아니요', ownerNamed: '예', usageRecheck: '모름' }) }));
+  assert.deepEqual(r.details.map((d) => d.id), ['EXPOSURE_schoolWatchRegistered']);
+  assert.equal(r.deny.length, 0);
+  assert.match(r.note, /미응답/);
+});
+
+// ── 저장소를 거치지 않는 배포 ──
+const gitIn = (dir, ...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, encoding: 'utf8' });
+function repo(files = {}, { push = true } = {}) {
+  const dir = project({ 'server.mjs': SERVER, 'public/robots.txt': ROBOTS, 'DEPLOY.md': '# 배포\n', ...files });
+  const remote = mkdtempSync(join(tmpdir(), 'remote-'));
+  gitIn(remote, 'init', '-q', '--bare');
+  gitIn(dir, 'init', '-q', '-b', 'main');
+  gitIn(dir, 'add', '.');
+  gitIn(dir, 'commit', '-qm', 'init');
+  gitIn(dir, 'remote', 'add', 'origin', remote);
+  if (push) gitIn(dir, 'push', '-q', '-u', 'origin', 'main');
+  return dir;
+}
+test('railway up is blocked while changes are uncommitted or commits are unpushed; a clean pushed repo reaches the usual confirmation', () => {
+  const clean = deploy(repo());
+  assert.equal(clean.decision, 'ask');
+  assert.ok(!/REPO_|DEPLOY\.md/.test(clean.reason), clean.reason);
+
+  const dirtyDir = repo();
+  writeFileSync(join(dirtyDir, 'server.mjs'), SERVER + '// edited\n');
+  const dirty = deploy(dirtyDir);
+  assert.equal(dirty.decision, 'deny');
+  assert.match(dirty.reason, /REPO_UNCOMMITTED.*server\.mjs/);
+  writeFileSync(join(dirtyDir, 'new-file.txt'), 'x');
+  assert.match(deploy(dirtyDir).reason, /REPO_UNCOMMITTED — 커밋하지 않은 변경 2건/, 'untracked files are uploaded too');
+
+  const ahead = repo();
+  writeFileSync(join(ahead, 'a.txt'), 'x'); gitIn(ahead, 'add', 'a.txt'); gitIn(ahead, 'commit', '-qm', 'more');
+  const aheadR = deploy(ahead);
+  assert.equal(aheadR.decision, 'deny');
+  assert.match(aheadR.reason, /REPO_NOT_PUSHED — push하지 않은 커밋 1개/);
+
+  const noUp = deploy(repo({}, { push: false }));
+  assert.equal(noUp.decision, 'deny');
+  assert.match(noUp.reason, /REPO_NOT_PUSHED — 브랜치 main/);
+
+  const noRemote = project({ 'server.mjs': SERVER, 'public/robots.txt': ROBOTS });
+  gitIn(noRemote, 'init', '-q', '-b', 'main'); gitIn(noRemote, 'add', '.'); gitIn(noRemote, 'commit', '-qm', 'i');
+  assert.match(deploy(noRemote).reason, /원격 저장소.*연결돼 있지 않습니다/);
+  // 같은 점검이 다른 올리는 배포 명령에도 걸린다
+  assert.equal(deploy(dirtyDir, 'npx vercel --prod').decision, 'deny');
+  assert.equal(deploy(dirtyDir, 'railway up --detach --service x').decision, 'deny');
+});
+
+test('outside git the upload deploy asks (cannot verify), a missing DEPLOY.md is mentioned, and push-triggered deploys are not blocked for being unpushed', () => {
+  const none = deploy(project({ 'server.mjs': SERVER, 'public/robots.txt': ROBOTS }));
+  assert.equal(none.decision, 'ask');
+  assert.match(none.reason, /git 저장소가 아니/);
+  assert.match(none.reason, /DEPLOY\.md/);
+  const withDoc = deploy(repo({}, { push: false }), 'railway logs');
+  assert.equal(withDoc.decision, 'pass', 'non-deploy commands are untouched');
+  // git push로 배포되는 프로젝트: push 안 된 커밋은 당연하다
+  const dir = repo({ '.claude/hooks/deploy-gate.conf': 'trigger: ^git push\n' });
+  writeFileSync(join(dir, 'b.txt'), 'x'); gitIn(dir, 'add', 'b.txt'); gitIn(dir, 'commit', '-qm', 'next');
+  const push = deploy(dir, 'git push origin main');
+  assert.ok(!/REPO_/.test(push.reason), push.reason);
+});
+
+test('the deploy-doc template lists what must be tracked outside git', () => {
+  const t = readFileSync('.claude/tools/deploy-doc-template.md', 'utf8');
+  for (const w of ['git 밖에서 따로 챙기는 파일', '환경변수', '.railwayignore', '점검할 주소']) assert.ok(t.includes(w), w);
+  assert.ok(!/(sk-|AIza|ghp_)[A-Za-z0-9]{8}/.test(t));
+});
+
+// ── 배포 후 확인: 여러 주소 · 없는 주소 200 = 실패 · Disallow 없는 robots ──
+test('probe takes several addresses, labels them, and a leak on only one of them fails', async () => {
+  const guarded = (req, res) => {
+    if (req.url === '/robots.txt') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(ROBOTS); }
+    if (req.url.startsWith('/api/')) return json(res, 401, { error: 'login required' });
+    res.writeHead(req.url === '/' ? 200 : 404, { 'content-type': 'text/html' }); res.end(req.url === '/' ? '<!doctype html>' : 'nf');
+  };
+  const leaky = (req, res) => {
+    if (req.url === '/robots.txt') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(ROBOTS); }
+    if (req.url === '/api/state') return json(res, 200, { members: [1] });
+    guarded(req, res);
+  };
+  const a = await serve(guarded), b = await serve(leaky);
+  try {
+    const both = await probe([a.base, b.base], { projectDir: project(APP_SRC) });
+    assert.equal(both.fail.length, 1);
+    assert.ok(both.fail[0].startsWith(`[${new URL(b.base).host}]`), both.fail[0]);
+    assert.match(both.fail[0], /\/api\/state 가 로그인 없이/);
+    assert.ok(both.ok.some((x) => x.startsWith(`[${new URL(a.base).host}]`)));
+    const single = await probe(a.base, { projectDir: project(APP_SRC) });
+    assert.deepEqual(single.fail, []);
+    assert.ok(!single.ok.some((x) => x.startsWith('[')), 'single address output is unprefixed');
+    // 한 주소가 죽어 있으면 그 주소만 실패
+    const mixed = await probe([a.base, 'http://127.0.0.1:9'], { projectDir: project(APP_SRC) });
+    assert.equal(mixed.fail.length, 1);
+    assert.match(mixed.fail[0], /접속하지 못했습니다/);
+  } finally { await a.close(); await b.close(); }
+});
+
+test('probe address list can come from the review doc; preview and railway default addresses are recognised', () => {
+  const doc = ledger({}, ['/api/menu']) + '\n## 점검할 주소\n\n- https://app.example.kr\n- `https://my-app-production.up.railway.app`   # 기본 주소\n- https://my-app-pr-12.up.railway.app\n';
+  assert.deepEqual(readProbeAddresses(project({ 'docs/exposure-review.md': doc })), ['https://app.example.kr', 'https://my-app-production.up.railway.app', 'https://my-app-pr-12.up.railway.app']);
+  assert.deepEqual(readProbeAddresses(project()), []);
+  assert.equal(addressKind('https://app.example.kr'), '');
+  assert.match(addressKind('https://my-app-production.up.railway.app'), /up\.railway\.app/);
+  assert.equal(addressKind('https://my-app-pr-12.up.railway.app'), 'preview');
+  assert.equal(addressKind('https://deploy-preview-7--site.netlify.app'), 'preview');
+});
+
+test('probe CLI accepts several addresses and the review-doc list, and exits 2 on any failure', async () => {
+  const bad = await serve((req, res) => { res.writeHead(req.url === '/robots.txt' ? 404 : 200, { 'content-type': 'text/html' }); res.end('<!doctype html>'); });
+  const good = await serve((req, res) => {
+    if (req.url === '/robots.txt') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(ROBOTS); }
+    res.writeHead(req.url === '/' ? 200 : 404, { 'content-type': 'text/html' }); res.end('x');
+  });
+  try {
+    const dir = project({ 'docs/exposure-review.md': ledger() + '\n## 점검할 주소\n\n- ' + bad.base + '\n' });
+    // 같은 프로세스의 서버가 응답해야 하므로 spawnSync(이벤트 루프를 막음)가 아니라 비동기로 실행한다
+    const run = (...args) => new Promise((done) => {
+      const p = spawn(process.execPath, [resolve('.claude/tools/exposure-probe.mjs'), ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let stdout = '';
+      p.stdout.on('data', (c) => { stdout += c; });
+      p.on('close', (status) => done({ status, stdout }));
+    });
+    const viaDoc = await run(good.base, '--project', dir);
+    assert.equal(viaDoc.status, 2, 'the address from the doc was probed too');
+    assert.match(viaDoc.stdout, new RegExp(`\\[실패\\] \\[${new URL(bad.base).host.replace('.', '\\.')}`));
+    assert.match(viaDoc.stdout, /\[안내\].*up\.railway\.app/);
+    assert.equal((await run('--project', dir)).status, 2, 'doc list alone is enough');
+    const clean = await run(good.base, '--project', project());
+    assert.equal(clean.status, 1, 'nothing failed; only the "no API route found" confirmation remains');
+  } finally { await bad.close(); await good.close(); }
+});
+
+test('probe fails a robots.txt that exists but disallows nothing', async () => {
+  const s = await serve((req, res) => {
+    if (req.url === '/robots.txt') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('User-agent: *\nAllow: /\n'); }
+    res.writeHead(req.url === '/' ? 200 : 404, { 'content-type': 'text/html' }); res.end('x');
+  });
+  try {
+    const r = await probe(s.base, { projectDir: project(APP_SRC), publicSite: true });
+    assert.match(r.fail.join('\n'), /Disallow 규칙이 없습니다/);
+  } finally { await s.close(); }
 });

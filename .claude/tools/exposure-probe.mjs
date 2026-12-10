@@ -3,7 +3,9 @@
 // 정적 검사는 "권한 코드를 넣었다"까지만 본다. 이 도구는 "실제로 막혔다"를 본다.
 // (2026-12 학교 앱 전수 조사에서 나온 열린 주소 7곳은 모두 화면은 로그인 뒤, API는 그대로 열린 형태였다.)
 //
-// 사용:  node .claude/tools/exposure-probe.mjs https://내앱주소 [--project <폴더>] [--route /api/x]... [--public-site]
+// 사용:  node .claude/tools/exposure-probe.mjs https://내앱주소 [https://다른주소 ...] [--project <폴더>] [--route /api/x]... [--public-site]
+//   주소는 여러 개를 줄 수 있다. 커스텀 도메인만 막고 *.up.railway.app 기본 주소나 preview(PR) 주소는 열려 있는 경우가 있어서,
+//   운영에 걸린 주소를 전부 넣는다. docs/exposure-review.md 의 "점검할 주소" 목록에 적어 두면 인자 없이도 함께 점검한다.
 //   --project      API 주소를 찾을 소스 폴더 (기본: 현재 폴더)
 //   --route        소스에서 못 찾는 주소를 직접 추가
 //   --public-site  검색에 나와야 하는 공개 사이트 (robots.txt가 전체 차단이 아니어도 실패로 보지 않음)
@@ -57,6 +59,26 @@ export function readPublicRoutes(projectDir) {
   return out;
 }
 
+// 확인표의 "점검할 주소" 목록: "- https://..." 줄. 커스텀 도메인·*.up.railway.app·preview 주소를 적어 둔다.
+export function readProbeAddresses(projectDir) {
+  const p = join(projectDir, 'docs/exposure-review.md');
+  if (!existsSync(p)) return [];
+  const out = [];
+  for (const raw of readFileSync(p, 'utf8').split(/\r?\n/)) {
+    const m = raw.trim().match(/^[-*]\s+`?(https?:\/\/[^\s`#]+)`?/i);
+    if (m) out.push(m[1]);
+  }
+  return out;
+}
+
+export function addressKind(base) {
+  let host = '';
+  try { host = new URL(base).hostname.toLowerCase(); } catch { return ''; }
+  if (/(^|[-.])(pr-\d+|preview|deploy-preview-\d+)([-.]|$)|-git-[\w-]+\.vercel\.app$|^[\w-]+-[a-z0-9]{7,}-[\w-]+\.vercel\.app$/.test(host)) return 'preview';
+  if (host.endsWith('.up.railway.app')) return '기본 주소(*.up.railway.app)';
+  return '';
+}
+
 export function isPublic(route, publicRoutes) {
   return publicRoutes.some((p) => (p.endsWith('*') ? route.startsWith(p.slice(0, -1)) : route === p || route === `${p}/`));
 }
@@ -96,13 +118,29 @@ async function get(base, path, fetchImpl) {
   }
 }
 
-export async function probe(base, { projectDir = process.cwd(), routes = [], publicSite = false, fetchImpl = fetch } = {}) {
+// 여러 주소를 차례로 점검한다. 주소가 둘 이상이면 각 결과 앞에 어느 주소인지 붙인다.
+export async function probe(bases, opts = {}) {
+  const list = [...new Set((Array.isArray(bases) ? bases : [bases]).map((b) => { try { return new URL(b).origin; } catch { return b; } }))];
+  if (list.length <= 1) return probeOne(list[0], opts);
+  const total = { fail: [], warn: [], ok: [], checked: 0 };
+  for (const b of list) {
+    const r = await probeOne(b, opts);
+    const kind = addressKind(b);
+    const tag = `[${new URL(b).host}${kind ? ` · ${kind}` : ''}]`;
+    for (const k of ['fail', 'warn', 'ok']) total[k].push(...r[k].map((x) => `${tag} ${x}`));
+    total.checked += r.checked;
+  }
+  return total;
+}
+
+async function probeOne(base, { projectDir = process.cwd(), routes = [], publicSite = false, fetchImpl = fetch } = {}) {
   const fail = [], warn = [], ok = [];
   const home = await get(base, '/', fetchImpl);
   if (home.status === 0) return { fail: [`주소에 접속하지 못했습니다(${home.error}) — 확인하지 못한 것은 통과가 아닙니다.`], warn, ok, checked: 0 };
 
   const robots = await get(base, '/robots.txt', fetchImpl);
   if (robots.status !== 200 || isHtml(robots.type, robots.body) || !/user-agent/i.test(robots.body)) fail.push('/robots.txt 가 없습니다 (규칙을 지키는 봇조차 막을 수 없습니다).');
+  else if (!/^\s*disallow\s*:\s*\S/im.test(robots.body)) fail.push('/robots.txt 에 Disallow 규칙이 없습니다 (파일만 있고 아무것도 막지 않습니다).');
   else if (!/^\s*disallow:\s*\/\s*$/im.test(robots.body) && !publicSite) warn.push('/robots.txt 가 전체 차단(Disallow: /)이 아닙니다. 검색에 나와야 하는 공개 사이트면 --public-site 로 다시 실행하세요.');
   else ok.push('/robots.txt 있음');
 
@@ -113,7 +151,7 @@ export async function probe(base, { projectDir = process.cwd(), routes = [], pub
   if (!fail.some((x) => x.startsWith('/.'))) ok.push('.env · .git 이 밖에서 열리지 않음');
 
   const ghost = await get(base, `/__probe-${randomBytes(6).toString('hex')}`, fetchImpl);
-  if (ghost.status === 200) warn.push('없는 주소에도 200으로 답합니다. 404로 답해야 접속 기록에서 유출과 탐색을 구분할 수 있습니다.');
+  if (ghost.status === 200) fail.push('없는 주소에도 200으로 답합니다. 404로 답해야 접속 기록에서 유출과 탐색을 구분할 수 있고, 어떤 주소를 열어도 첫 화면이 나오면 수집기가 끝없이 따라 들어옵니다.');
   else ok.push(`없는 주소 → ${ghost.status}`);
 
   const publicRoutes = readPublicRoutes(projectDir);
@@ -134,13 +172,15 @@ export async function probe(base, { projectDir = process.cwd(), routes = [], pub
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
-  const base = args.find((a) => /^https?:\/\//.test(a));
-  if (!base) { console.error('사용: node .claude/tools/exposure-probe.mjs https://내앱주소 [--project <폴더>] [--route /api/x]... [--public-site]'); process.exit(2); }
   const take = (flag) => args.flatMap((a, i) => (a === flag && args[i + 1] ? [args[i + 1]] : []));
-  const r = await probe(base, { projectDir: take('--project')[0] || process.cwd(), routes: take('--route'), publicSite: args.includes('--public-site') });
+  const projectDir = take('--project')[0] || process.cwd();
+  const bases = [...new Set([...args.filter((a) => /^https?:\/\//i.test(a)), ...readProbeAddresses(projectDir)])];
+  if (!bases.length) { console.error('사용: node .claude/tools/exposure-probe.mjs https://내앱주소 [https://다른주소 ...] [--project <폴더>] [--route /api/x]... [--public-site]'); process.exit(2); }
+  const r = await probe(bases, { projectDir, routes: take('--route'), publicSite: args.includes('--public-site') });
   for (const x of r.fail) console.log(`[실패] ${x}`);
   for (const x of r.warn) console.log(`[확인] ${x}`);
   for (const x of r.ok) console.log(`[정상] ${x}`);
+  if (!bases.some((b) => addressKind(b))) console.log('[안내] 점검한 주소 중에 *.up.railway.app 기본 주소나 preview(PR) 주소가 없습니다. 커스텀 도메인만 막혀 있고 이쪽이 열려 있는 경우가 있으니, 운영에 걸린 주소를 전부 넣었는지 확인하세요(docs/exposure-review.md "점검할 주소").');
   console.log('본 범위: 로그인하지 않은 GET 요청뿐입니다. 다른 계정으로 남의 자료가 열리는지, POST·삭제가 막혀 있는지는 직접 시험해야 합니다.');
   process.exit(r.fail.length ? 2 : r.warn.length ? 1 : 0);
 }

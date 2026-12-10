@@ -4,6 +4,8 @@
 //   차단(deny): 구조 차단(실제 상담·건강·가정사 원문 × AI 분석 / 학생 정보 공개 접근 — 설문 응답 기준),
 //               노출된 비밀값(실제 키 형태로 재확인된 것 · 접속 URL 비밀번호 · 공개 변수에 서버 비밀키)
 //               공개 노출(exposure-check.mjs — 하네스 자체 규칙): 웹 앱인데 robots.txt 없음 · 유료 API를 부르는데 하루 상한 확인 없음
+//   저장소를 거치지 않는 배포(checkRepoState — guard-bash가 railway up 같은 "올리는 배포" 직전에 호출): 커밋 안 된 변경 · push 안 된 커밋 · 원격 없는 브랜치 = 차단,
+//               git 저장소가 아니거나 DEPLOY.md가 없음 = 확인. 근거: 로컬에서 바로 올린 코드는 저장소와 달라 다음 보안 수정이 운영에 닿지 않는다.
 //   사용자 확인(ask): 그 밖의 모든 결과 — school-app-guard에는 '승인(APPROVED)' 상태가 없다. 검출 0건도 공개 승인이 아니다.
 // 출력에 원문·비밀값을 넣지 않는다(규칙 ID·파일 경로·줄 번호만 — 경로는 로컬 세션 안에서만).
 // 사용:
@@ -11,6 +13,7 @@
 //   직접:      node .claude/hooks/guard-deploy.mjs --check   (자세한 결과, 종료코드 2=차단 1=확인 필요 — 0은 없음)
 //   CI:        node .claude/hooks/guard-deploy.mjs --ci      (차단만 실패=2, 나머지 0 + 요약 출력)
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { findSecrets } from './guard-write.mjs';
@@ -119,6 +122,41 @@ export async function runGate(projectDir) {
     `${present ? '' : ` · 데이터 사용 설문(${REVIEW_FILE}) 없음`}${assessment.missingAnswers?.length ? ` · 설문 미응답 ${assessment.missingAnswers.length}개` : ''}` +
     `${exposureNote} · 자동 검사는 배포 승인이 아닙니다. 배포 뒤에는 실제 주소를 직접 열어 확인합니다(node .claude/tools/exposure-probe.mjs <주소>). 자세히: node .claude/hooks/guard-deploy.mjs --check`];
   return { deny, ask: deny.length ? [] : ask, details, status: assessment.status };
+}
+
+// 저장소≠운영 방지: "올리는" 배포(railway up·vercel·fly deploy 등) 직전에 호출한다. git push로 배포되는 프로젝트(trigger)와 MCP 배포 도구에는 쓰지 않는다.
+export function checkRepoState(projectDir) {
+  const deny = [], ask = [];
+  const git = (...args) => spawnSync('git', ['-C', projectDir, ...args], { encoding: 'utf8', timeout: 15000 });
+  if (!['DEPLOY.md', 'docs/DEPLOY.md'].some((p) => existsSync(join(projectDir, p)))) {
+    ask.push('DEPLOY.md(git 밖에서 따로 챙겨야 하는 배포 필수 파일 목록)가 없습니다 — 템플릿: .claude/tools/deploy-doc-template.md');
+  }
+  const top = git('rev-parse', '--show-toplevel');
+  if (top.error || top.status !== 0) {
+    ask.push('이 폴더는 git 저장소가 아니거나 git을 쓸 수 없어, 올리는 코드가 저장소와 같은지 확인하지 못했습니다. 저장소 밖에서 올린 코드는 다음 보안 수정을 받지 못합니다 — 가능하면 저장소에 커밋한 뒤 배포하세요.');
+    return { deny, ask };
+  }
+  const st = git('status', '--porcelain', '--', '.');
+  const dirty = st.status === 0 ? st.stdout.split(/\r?\n/).filter(Boolean) : [];
+  if (st.status !== 0) ask.push('git 상태를 읽지 못해 커밋 여부를 확인하지 못했습니다.');
+  if (dirty.length) {
+    deny.push(`REPO_UNCOMMITTED — 커밋하지 않은 변경 ${dirty.length}건이 있는 채로 올리는 배포입니다(예: ${dirty.slice(0, 5).map((l) => l.slice(3)).join(', ')}${dirty.length > 5 ? ' …' : ''}). 변경을 커밋하고 push한 뒤 배포하세요 — 저장소에 없는 코드가 운영에 올라가면 저장소와 운영이 달라집니다.`);
+  }
+  const branch = git('rev-parse', '--abbrev-ref', 'HEAD').stdout.trim();
+  if (!branch || branch === 'HEAD') { ask.push('브랜치가 아닌 상태(detached HEAD)라 원격에 올라갔는지 확인하지 못했습니다.'); return { deny, ask }; }
+  const up = git('rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}');
+  if (up.status !== 0) {
+    const remotes = git('remote').stdout.trim();
+    deny.push(remotes
+      ? `REPO_NOT_PUSHED — 브랜치 ${branch}가 원격 저장소에 올라가 있지 않습니다. git push -u로 올린 뒤 배포하세요.`
+      : 'REPO_NOT_PUSHED — 원격 저장소(GitHub 등)가 연결돼 있지 않습니다. 저장소를 만들어 push한 뒤 배포하세요.');
+    return { deny, ask };
+  }
+  const ahead = Number(git('rev-list', '--count', '@{u}..HEAD').stdout.trim() || 0);
+  const behind = Number(git('rev-list', '--count', 'HEAD..@{u}').stdout.trim() || 0);
+  if (ahead > 0) deny.push(`REPO_NOT_PUSHED — push하지 않은 커밋 ${ahead}개가 있습니다(${up.stdout.trim()} 기준). push한 뒤 배포하세요.`);
+  if (behind > 0) ask.push(`원격(${up.stdout.trim()})에 이 폴더에 없는 커밋이 ${behind}개 있습니다 — 오래된 코드를 올려 최신 수정을 덮어쓰는 것은 아닌지 확인하세요.`);
+  return { deny, ask };
 }
 
 export function denyMessage(deny) {

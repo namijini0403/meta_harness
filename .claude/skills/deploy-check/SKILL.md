@@ -13,6 +13,8 @@ description: 배포·배포 검증 규약 — "배포해줘", "인터넷에서 �
 2. **배포 전 점검**:
    - **배포 전 보안 점검은 자동으로 강제된다**: 배포 명령(vercel·netlify·firebase·railway·fly·wrangler·gh-pages·`npm run deploy` 등)이나 MCP 배포 도구를 실행하면 직전에 `.claude/hooks/guard-deploy.mjs`가 school-app-guard 규칙(비밀값·원문 로깅·HTML 삽입·셸 실행·학생 식별정보 + 데이터 사용 설문 `docs/school-app-review.md`)으로 검사한다. **차단**(실제 비밀값 노출, 상담 원문×AI·학생 정보 공개 접근)이면 고치기 전엔 배포하지 않는다. **확인 창**이 뜨면 결과를 쉬운 말로 설명하고 사용자가 결정한다 — "점검이 통과했다"고 말하지 않는다(이 도구엔 승인 상태가 없다). 자세한 위치: `node .claude/hooks/guard-deploy.mjs --check`.
    - **공개 노출 점검도 같은 자리에서 강제된다**(`.claude/hooks/exposure-check.mjs`): 웹 앱인데 robots.txt가 없거나, 유료 API(AI·번역 등)를 부르는데 하루 호출 상한 확인이 없으면 **차단**이다. 확인표 `docs/exposure-review.md`(템플릿 `.claude/tools/exposure-review-template.md`)가 없거나 `모름`이 남아 있으면 확인 창에 표시된다 — 고치는 방법은 exposure-guard 스킬.
+   - **저장소를 거치지 않는 배포는 막힌다**: `railway up` 같은 올리는 배포는 커밋 안 된 변경·push 안 된 커밋이 있으면 차단된다. 먼저 커밋·push한 뒤 배포한다. git 밖에서 따로 챙기는 파일은 `DEPLOY.md`(템플릿 `.claude/tools/deploy-doc-template.md`)에 적는다.
+   - **환경변수는 통째로 출력하지 않는다**: `printenv`·`railway variables`(전체)·`console.log(process.env)`는 차단된다. 비밀 이름에 코드 속 대체값(`|| "0143"`)이 있어도 배포가 차단된다.
    - git push만으로 자동 배포되는 프로젝트(Vercel·Netlify 연동)나 대시보드 배포는 명령이 안 보이므로 훅이 못 잡는다 → `.claude/hooks/deploy-gate.conf`에 `trigger:` 한 줄을 넣고, 대시보드 배포 전에는 `--check`를 직접 돌린다.
    - secrets-basics 스킬 절차로 키 하드코딩·`.env` 노출 여부를 확인한다.
    - 이번 배포에 기존 인증·DB 구조에 영향을 주는 변경이 섞여 있으면, auth-basics/safe-db 스킬의 승인 절차를 먼저 거쳤는지 확인한다.
@@ -22,7 +24,7 @@ description: 배포·배포 검증 규약 — "배포해줘", "인터넷에서 �
    - 실제 라이브 URL에 접속한다.
    - 핵심 기능 하나 이상을 실제로 조작(버튼 클릭, 폼 입력 등)해 정상 동작하는지 확인한다.
    - 캐시 때문에 구버전이 보일 수 있으므로 강력 새로고침이나 시크릿창으로 최신 배포본인지 확인한다.
-   - **로그인하지 않은 남의 눈으로 확인한다**: `node .claude/tools/exposure-probe.mjs <라이브 URL>`을 돌린다. robots.txt, `.env`·`.git`, 없는 주소, 소스에서 찾은 API 주소를 비로그인으로 실제 열어 본다. `[실패]`가 하나라도 있으면 완료가 아니다 — 고치고 다시 배포한다. `[확인]`은 사용자에게 쉬운 말로 알린다.
+   - **로그인하지 않은 남의 눈으로 확인한다**: `node .claude/tools/exposure-probe.mjs <라이브 URL> [<다른 주소> ...]`을 돌린다 — 커스텀 도메인뿐 아니라 `*.up.railway.app` 기본 주소와 preview 주소도 함께 넣는다. robots.txt, `.env`·`.git`, 없는 주소, 소스에서 찾은 API 주소를 비로그인으로 실제 열어 본다. `[실패]`(없는 주소에 200 응답 포함)가 하나라도 있으면 완료가 아니다 — 고치고 다시 배포한다. `[확인]`은 사용자에게 쉬운 말로 알린다.
 4. **실패 시 롤백 경로 확보**: 배포 전에 이전 정상 버전으로 되돌릴 방법(플랫폼의 "이전 배포로 되돌리기" 기능 등)이 있는지 미리 확인해둔다. 없으면 배포 전에 이 위험을 사용자에게 알린다.
 5. **자동 배포 여부 상기**: 프로젝트에 main 브랜치 push 시 자동 배포가 걸려 있으면, 이후의 모든 push가 곧 배포임을 사용자에게 짧게 상기시킨다. 특히 아직 검증되지 않은 변경을 push하려는 상황에서는 반드시 미리 알린다.
 6. **완료 보고 형식**: 완료로 보고할 때는 반드시 (a) 라이브 URL, (b) 실제로 무엇을 조작해서 확인했는지, (c) exposure-probe 결과(실패 0건인지, 확인 항목이 무엇인지)를 함께 적는다. 하나라도 없으면 "완료"가 아니라 "배포 시도" 또는 "배포됨, 확인 필요"로 보고한다.

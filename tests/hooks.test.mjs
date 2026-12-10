@@ -163,3 +163,17 @@ test('shell launcher is pinned to LF (CRLF checkout would silently disable the h
   assert.match(readFileSync('.gitattributes', 'utf8'), /^\*\.sh\s+text\s+eol=lf$/m);
   assert.ok(!readFileSync('.claude/hooks/run-node.sh', 'utf8').includes('\r'), 'run-node.sh has CRLF');
 });
+test('commands that print the whole environment are blocked; single-name checks and setting variables pass', () => {
+  for (const c of ['printenv', 'env', 'env | sort', 'printenv | grep -i token', 'export -p', 'set', 'declare -x', 'railway variables', 'railway variables --kv', 'railway variables --json --service web',
+    'railway variable', 'railway run printenv', 'railway run env', 'cd app && railway variables', 'Get-ChildItem Env:', 'gci env:', 'dir $env:', 'ls env:\\',
+    'node -e "console.log(process.env)"', 'node -e "console.log(JSON.stringify(process.env))"', 'python -c "print(os.environ)"', 'cat /proc/self/environ',
+    '[Environment]::GetEnvironmentVariables()']) {
+    const r = bash(c);
+    assert.equal(r.decision, 'deny', c);
+    assert.match(r.stderr, /환경변수 전체 출력 금지/, c);
+  }
+  for (const c of ['printenv PORT', 'env NODE_ENV=test node app.js', 'set -e', 'export PORT=3000', 'railway variables --set "PORT=3000"', 'railway variables --set X=1 --service web',
+    'railway run node server.js', 'railway logs', 'Get-ChildItem src', 'ls env.example', 'Get-ChildItem Env:PATH', 'node -e "console.log(process.env.NODE_ENV)"', 'echo printenv', 'git commit -m "no printenv here"']) {
+    assert.equal(bash(c).decision, 'pass', c);
+  }
+});

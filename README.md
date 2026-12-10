@@ -34,7 +34,7 @@ meta_harness/
 ├─ .claude/skills/            ← ★ 기본 스킬 (필요할 때만 로드 — 항상 설치, 선택 불필요)
 │   ├─ init-harness/          ←   설치 일회용: 조사→쉬운 문답→조립→자기 삭제
 │   ├─ safe-db/               ←   DB·저장 안전 (백업·가역 마이그레이션·파괴 변경 승인)
-│   ├─ auth-basics/           ←   로그인·권한 (관리형 인증·서버 검증·평문 금지)
+│   ├─ auth-basics/           ←   로그인·권한 (포털 구글 로그인·PIN 금지·서버 검증·평문 금지)
 │   ├─ secrets-basics/        ←   API 키·비밀값 (.env+gitignore를 키 받기 전에)
 │   ├─ deploy-check/          ←   배포 (실제 접속·조작 확인해야 완료)
 │   ├─ exposure-guard/        ←   공개 노출·봇·비용 (자료 주소 로그인 필수·robots.txt·GET 무비용·유료 호출 하루 상한)
