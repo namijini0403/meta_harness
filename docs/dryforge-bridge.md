@@ -42,7 +42,7 @@ ready의 ELICIT와 go의 구현 중, 작업이 아래를 건드리면 dryforge�
 | 파이프라인이 만났을 때 | 발동할 meta 스킬 | 근거 |
 |---|---|---|
 | DB·테이블·저장 구조 생성/변경, migration 작성 | `safe-db` | 백업·가역 마이그레이션·파괴 변경은 §2 승인 |
-| 로그인·회원·권한·"○○만 보게" | `auth-basics` | 관리형 인증·서버측 검사 |
+| 로그인·회원·권한·"○○만 보게" | `auth-basics` | 포털 구글 로그인(PIN 금지)·서버측 검사 |
 | API 키·토큰·비밀값 등장 | `secrets-basics` | .env+gitignore를 키 받기 **전에** |
 | 배포·"접속되게" (= go의 runtime smoke) | `deploy-check` | 실제 URL 접속·조작 확인이 완료 |
 | 학생·아동 식별 정보 / 외부 전송 | `student-privacy` | 최소 수집·동의·노출·전송 경계 |

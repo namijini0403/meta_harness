@@ -13,6 +13,8 @@ AI는 이제 코드를 잘 짠다. 문제는 코드가 아니라 **초보 사용
 - "배포 명령 성공"과 "실제로 접속되는 것"이 다르다는 것
 - AI가 만든 그럴듯한 코드가 틀렸을 수 있고, AI의 "다 됐습니다"가 증거가 아니라는 것
 - 지난 세션에서 정한 결정을 다음 세션 AI가 "개선"이랍시고 뒤집는 것
+- 인터넷에 올린 앱에는 사람보다 봇이 먼저 오고, 주소를 여는 것만으로 유료 AI·번역이 돌게 만들면 요금과 장애로 돌아온다는 것
+- 화면에 로그인을 붙여도 그 화면이 부르는 자료 주소(API)는 그대로 열려 있을 수 있다는 것
 - AI 챗봇·AI 답변을 붙이는 순간 법령이 요구하는 화면(AI 사용 고지·동의 분리·AI 없이 이용하는 길·근거 표시·키보드 접근성·권리 구제 경로)이 생긴다는 것
 
 v2 하네스는 이것만 막는다. **평범한 작업에서는 모델의 속도와 자율성을 방해하지 않는다.**
@@ -32,16 +34,18 @@ meta_harness/
 ├─ .claude/skills/            ← ★ 기본 스킬 (필요할 때만 로드 — 항상 설치, 선택 불필요)
 │   ├─ init-harness/          ←   설치 일회용: 조사→쉬운 문답→조립→자기 삭제
 │   ├─ safe-db/               ←   DB·저장 안전 (백업·가역 마이그레이션·파괴 변경 승인)
-│   ├─ auth-basics/           ←   로그인·권한 (관리형 인증·서버 검증·평문 금지)
+│   ├─ auth-basics/           ←   로그인·권한 (포털 구글 로그인·PIN 금지·서버 검증·평문 금지)
 │   ├─ secrets-basics/        ←   API 키·비밀값 (.env+gitignore를 키 받기 전에)
 │   ├─ deploy-check/          ←   배포 (실제 접속·조작 확인해야 완료)
+│   ├─ exposure-guard/        ←   공개 노출·봇·비용 (자료 주소 로그인 필수·robots.txt·GET 무비용·유료 호출 하루 상한)
 │   ├─ student-privacy/       ←   학생·아동 데이터 (최소 수집·동의·노출 점검)
 │   ├─ public-ai-ux/          ←   AI 기능 화면 (공공 AI UI/UX 가이드라인 2026.11.20 — 의무 21개를 증거 원장으로 검증)
 │   ├─ risk-review/           ←   고위험 작업 독립 검증 (blind reviewer + 예상 못 한 시험)
 │   ├─ debug/ tdd/ verify/    ←   디버깅·테스트 우선·커밋 전 게이트
 │   ├─ ready/ go/ migration/  ←   큰 빌드 파이프라인: 의도 확정(ready)→증거 실행(go)·기존 코드 편입(migration) (외부 Dryforge 편입, Apache-2.0 — NOTICE)
-├─ .claude/hooks/ + settings.json ← ★ 가드 훅 (기본 켜짐): 일괄 add·훅 우회·비밀값 하드코딩·깨진 AI 원장 커밋은 차단, 강제 푸시·광역 삭제·파괴적 DB 명령은 사용자 확인, 배포 명령 직전엔 보안 점검 강제
+├─ .claude/hooks/ + settings.json ← ★ 가드 훅 (기본 켜짐): 일괄 add·훅 우회·비밀값 하드코딩·깨진 AI 원장 커밋은 차단, 강제 푸시·광역 삭제·파괴적 DB 명령은 사용자 확인, 배포 명령 직전엔 보안 점검 강제(robots.txt 없는 웹 앱·상한 없는 유료 API 호출은 차단)
 ├─ .claude/tools/school-app-guard/ ← 배포 전 보안 점검 엔진 (school-app-guard 원문, MIT) + 데이터 사용 설문 템플릿
+├─ .claude/tools/exposure-probe.mjs ← 배포 후 확인: 실제 주소를 비로그인으로 열어 자료가 새는 곳을 찾는다 (+ 공개 노출 확인표 템플릿)
 ├─ docs/                      ← 템플릿: 계획서·마스터플랜·검증 루프·자동화 게이트·합리화 방지표·결정 로그 + dryforge-bridge(파이프라인 결합 규약)
 ├─ NOTICE · LICENSE-APACHE-2.0 ← Dryforge 편입 귀속·감사·라이선스 (나머지 repo는 MIT)
 ├─ scripts/check-placeholders.mjs ← 설치 자가검증
