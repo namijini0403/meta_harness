@@ -11,6 +11,8 @@
 - `guard-write.mjs` (Write·Edit 계열): 소스 파일 비밀값 하드코딩 **차단** / gitignore 안 된 `.env`·편입 스킬 수정·결정 기록 고쳐 쓰기 **사용자 확인**.
 - `guard-deploy.mjs` (배포 명령·MCP 배포 도구 직전): school-app-guard 규칙으로 **배포 전 보안 점검 강제** — 구조 차단·실제 비밀값은 **차단**, 나머지는 **사용자 확인**(승인 상태 없음).
 - `run-node.sh`: node 탐색 런처(fnm·nvm·Volta) — 못 찾으면 차단. 회귀 테스트 `tests/hooks.test.mjs`·`tests/predeploy.test.mjs`.
+- `exposure-check.mjs` (guard-deploy가 함께 실행): **공개 노출 점검** — 웹 앱인데 robots.txt 없음·유료 API 호출에 하루 상한 확인 없음은 **차단**, 확인표(`docs/exposure-review.md`)의 `아니요`·미응답과 없는 주소에 200을 주는 구조는 **사용자 확인**.
+- `.claude/tools/exposure-probe.mjs <라이브 URL>` (배포 후, deploy-check 3번): 비로그인 GET으로 robots.txt·`.env`·`.git`·없는 주소·소스의 API 주소를 실제로 열어 본다. 종료코드 2 = 실패 → 완료 아님. CI에서는 배포 job 뒤에 둔다.
 - **CI로 배포하는 프로젝트**는 배포 job 앞에 `node .claude/hooks/guard-deploy.mjs --ci`를 넣는다(차단 항목이 있으면 실패 → 배포 안 됨). 훅은 AI가 실행하는 명령만 보므로, 사람이 누르는 배포 경로는 이 단계가 방벽이다.
 - 프로젝트 특화 규칙은 아래 예시처럼 **별도 항목으로 추가**한다(기본 가드를 지우지 말 것 — 약화는 §2 승인 대상).
 

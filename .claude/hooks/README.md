@@ -6,12 +6,14 @@
 |---|---|---|---|
 | `guard-bash.mjs` | Bash·PowerShell 실행 직전 | `git add -A`/`.`/`-u`/와일드카드 · `--no-verify`·`core.hooksPath` 훅 우회 · **AI 기능 프로젝트에서 원장 형식이 깨진 커밋**(`docs/public-ai-ux-compliance.md`가 있을 때 `check-ledger --draft` 실패) · 해석 불가 입력 | 강제 푸시·원격 삭제 · `reset --hard`·`clean -f`·`checkout/restore .`·`stash clear`·`branch -D`·`filter-repo` · 폴더 전체·홈·드라이브·`.git` 재귀 삭제 · DROP/TRUNCATE/WHERE 없는 DELETE·UPDATE/컬럼 타입 변경·`prisma migrate reset`·`supabase db reset` 등 |
 | `guard-write.mjs` | Write·Edit·MultiEdit·NotebookEdit 직전 | 소스 파일에 실제 비밀값(개인 키·AWS·Anthropic·OpenAI·GitHub·Slack·Stripe·Google OAuth·Supabase 비밀 키·service_role JWT) — 값은 출력하지 않음 | `.gitignore`에 안 걸린 `.env` 작성 · 감사된 편입 스킬(`ready`·`go`·`migration`, manifest 있을 때) 수정 · `docs/decisions/` 기존 결정 고쳐 쓰기(SUPERSEDED 한 줄 추가는 통과) |
-| `guard-deploy.mjs` | **배포 직전** — guard-bash가 배포 명령을 감지했을 때, MCP 배포 도구(`mcp__…deploy…`)를 부를 때 | 구조 차단: 실제 상담·건강·가정사 원문 × AI 분석, 학생 정보 공개 접근(설문 `docs/school-app-review.md` 기준) · 실제 비밀값(키 형태 재확인·실서버 접속 URL 비밀번호·공개 변수에 서버 키) · 점검 엔진 없음 | 그 밖의 모든 결과(원문 로깅·HTML 삽입·셸 실행·학생 식별정보·설문 미응답 등) — **승인 상태는 없다**, 검출 0건이어도 확인을 받는다 |
+| `guard-deploy.mjs` | **배포 직전** — guard-bash가 배포 명령을 감지했을 때, MCP 배포 도구(`mcp__…deploy…`)를 부를 때 | 구조 차단: 실제 상담·건강·가정사 원문 × AI 분석, 학생 정보 공개 접근(설문 `docs/school-app-review.md` 기준) · 실제 비밀값(키 형태 재확인·실서버 접속 URL 비밀번호·공개 변수에 서버 키) · 점검 엔진 없음 · **공개 노출**: 웹 앱인데 robots.txt 없음, 유료 API(AI·번역)를 부르는데 하루 상한 확인 없음(`exposure-check.mjs`) | 그 밖의 모든 결과(원문 로깅·HTML 삽입·셸 실행·학생 식별정보·설문 미응답 등) — **승인 상태는 없다**, 검출 0건이어도 확인을 받는다 |
 | `run-node.sh` | 위 셋의 런처 | node를 못 찾으면 차단 + 이유 안내 | — |
 
 ### 배포 전 보안 점검 (guard-deploy)
 
 - 검사 엔진은 [school-app-guard](https://github.com/namijini0403/school-app-guard) 원문(`.claude/tools/school-app-guard/`, MIT, 무수정 편입 — 커밋·해시는 `UPSTREAM.json`, `tests/predeploy.test.mjs`가 대조). 대상 코드를 실행하거나 외부로 보내지 않는 로컬 정적 검사다.
+- **공개 노출 점검**(`exposure-check.mjs`, 하네스 자체 규칙 — 편입 엔진이 아니라 고쳐도 된다): 서버 코드·HTML·웹 프레임워크가 있으면 웹 앱으로 보고 robots.txt(파일, `/robots.txt` 응답 코드, Next.js `app/robots.ts`)를 요구한다. Gemini·OpenAI·Anthropic·DeepL 등 유료 API 호출을 찾으면 확인표 `docs/exposure-review.md`의 `paidApiCap`이 `예`(또는 사유 있는 `해당없음`)여야 한다. 둘은 차단이고, 확인표의 `아니요`·미응답·없는 주소에 200을 주는 구조는 확인으로 뜬다. `tests/`·`docs/`·`node_modules/`와 `deploy-gate.conf`의 `ignore:` 경로는 보지 않는다. 근거: 2026-12 학교 앱 사고(수집 봇이 GET만으로 유료 번역을 한 달간 일으킴).
+- **배포 뒤**에는 `node .claude/tools/exposure-probe.mjs <라이브 URL>`로 실제 주소를 비로그인으로 열어 본다(robots.txt·`.env`·`.git`·없는 주소·소스에서 찾은 API 주소). 정적 점검은 "검사 코드를 넣었다"까지만 보고, 이 도구가 "실제로 막혔다"를 본다.
 - 감지하는 배포 명령: vercel·netlify deploy·firebase deploy·railway up·fly deploy·wrangler (pages) deploy·gh-pages·gcloud … deploy·eb deploy·amplify publish·serverless/cdk/sam deploy·pulumi up·terraform apply·supabase functions deploy / db push·`npm|pnpm|yarn|bun run deploy*`·`git push heroku`. **git push만으로 자동 배포되는 프로젝트는 `deploy-gate.conf`에 `trigger:` 줄을 꼭 추가**한다(명령에 배포 흔적이 없어서 못 잡는다).
 - `.claude/`·`.dryforge/`(하네스 자체)는 검사에서 제외. 가짜 키가 든 테스트 픽스처 등은 `deploy-gate.conf`의 `ignore:`로 — 사유 주석 필수, 남용 금지.
 - 직접 실행: `node .claude/hooks/guard-deploy.mjs --check`(위치·수정 방향 출력, 종료코드 2=차단 1=확인 필요, 0 없음). CI 배포 작업 앞에: `--ci`(차단만 실패).
@@ -21,7 +23,7 @@
 - **오탐**: "사용자 확인"은 막는 게 아니라 묻는 것이다 — 의도한 작업이면 승인하면 된다. 반복 오탐은 패턴을 고치고 `tests/hooks.test.mjs`에 통과 사례로 박제한다.
 - **한계**: 셸 파서도 보안 샌드박스도 아니다. 별칭·인코딩·스크립트 파일 경유 실행·셸 리디렉션(`echo > file`)은 못 본다. 훅이 못 본다고 규칙이 사라지는 게 아니다 — CLAUDE.md·스킬의 규칙은 그대로 유효하고, 원격 최종 방벽은 CI(Gitleaks 등).
 - **끄기·약화는 사용자 승인 사항**이다(되돌리기 어려운 작업을 지키는 장치이므로). 프로젝트 특화 규칙(커밋 금지 경로 등)은 같은 방식으로 가드에 추가하고 테스트를 붙인다.
-- 회귀 검증: `node --test tests/hooks.test.mjs tests/predeploy.test.mjs`
+- 회귀 검증: `node --test tests/hooks.test.mjs tests/predeploy.test.mjs tests/exposure.test.mjs`
 
 ## 선택: git 자체 훅 예시 (`.git/hooks/` — 커밋되지 않으므로 사람이 설치)
 

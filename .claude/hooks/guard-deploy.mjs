@@ -3,6 +3,7 @@
 // 검사 엔진 = school-app-guard 원문(.claude/tools/school-app-guard, MIT, 무수정 편입): 정적 코드 신호 + 데이터 사용 설문 10문항.
 //   차단(deny): 구조 차단(실제 상담·건강·가정사 원문 × AI 분석 / 학생 정보 공개 접근 — 설문 응답 기준),
 //               노출된 비밀값(실제 키 형태로 재확인된 것 · 접속 URL 비밀번호 · 공개 변수에 서버 비밀키)
+//               공개 노출(exposure-check.mjs — 하네스 자체 규칙): 웹 앱인데 robots.txt 없음 · 유료 API를 부르는데 하루 상한 확인 없음
 //   사용자 확인(ask): 그 밖의 모든 결과 — school-app-guard에는 '승인(APPROVED)' 상태가 없다. 검출 0건도 공개 승인이 아니다.
 // 출력에 원문·비밀값을 넣지 않는다(규칙 ID·파일 경로·줄 번호만 — 경로는 로컬 세션 안에서만).
 // 사용:
@@ -98,6 +99,17 @@ export async function runGate(projectDir) {
     details.push({ id: f.id, severity: f.severity, where, title: f.title, remediation: f.remediation, hard });
     if (hard) deny.push(`${f.id} — ${where}: ${f.title}`);
   }
+  // 공개 노출 점검(하네스 자체 규칙). 불러오지 못하면 평가 못 한 검증이므로 차단한다.
+  let exposureNote = '';
+  try {
+    const { checkExposure } = await import(new URL('./exposure-check.mjs', import.meta.url));
+    const ex = checkExposure(projectDir, { skip });
+    details.push(...ex.details);
+    deny.push(...ex.deny);
+    exposureNote = ex.note;
+  } catch {
+    deny.push('공개 노출 점검(.claude/hooks/exposure-check.mjs)을 실행하지 못했습니다 — 평가 못 한 검증은 실패입니다. 하네스 파일을 복원하세요.');
+  }
   const counts = {};
   for (const d of details) if (!d.hard) counts[d.severity] = (counts[d.severity] ?? 0) + 1;
   const sev = { high: '고위험', medium: '중간', review: '확인 필요' };
@@ -105,13 +117,13 @@ export async function runGate(projectDir) {
   const rules = [...new Set(details.filter((d) => !d.hard && d.severity === 'high').map((d) => d.id))];
   const ask = [`배포 전 보안 점검(school-app-guard 규칙) 결과: ${assessment.status}${parts.length ? ` — ${parts.join(', ')}` : ''}${rules.length ? ` (고위험: ${rules.join(', ')})` : ''}` +
     `${present ? '' : ` · 데이터 사용 설문(${REVIEW_FILE}) 없음`}${assessment.missingAnswers?.length ? ` · 설문 미응답 ${assessment.missingAnswers.length}개` : ''}` +
-    ` · 자동 검사는 배포 승인이 아닙니다. 자세히: node .claude/hooks/guard-deploy.mjs --check`];
+    `${exposureNote} · 자동 검사는 배포 승인이 아닙니다. 배포 뒤에는 실제 주소를 직접 열어 확인합니다(node .claude/tools/exposure-probe.mjs <주소>). 자세히: node .claude/hooks/guard-deploy.mjs --check`];
   return { deny, ask: deny.length ? [] : ask, details, status: assessment.status };
 }
 
 export function denyMessage(deny) {
-  return `배포 전 보안 점검에서 배포를 막았습니다 (school-app-guard 규칙):\n- ${deny.slice(0, 15).join('\n- ')}${deny.length > 15 ? `\n- …외 ${deny.length - 15}건` : ''}\n` +
-    '고친 뒤 다시 배포하세요. 비밀값이면 값을 .env(서버 전용)로 옮기고, 이미 노출된 키는 폐기·재발급해야 합니다. 구조 차단(상담 원문×AI, 학생 정보 공개 접근)은 설계를 바꿔야 풀립니다 — .claude/tools/school-app-guard/GUIDELINES.md. 자세히: node .claude/hooks/guard-deploy.mjs --check';
+  return `배포 전 보안 점검에서 배포를 막았습니다 (school-app-guard 규칙 + 공개 노출 점검):\n- ${deny.slice(0, 15).join('\n- ')}${deny.length > 15 ? `\n- …외 ${deny.length - 15}건` : ''}\n` +
+    '고친 뒤 다시 배포하세요. 비밀값이면 값을 .env(서버 전용)로 옮기고, 이미 노출된 키는 폐기·재발급해야 합니다. 구조 차단(상담 원문×AI, 학생 정보 공개 접근)은 설계를 바꿔야 풀립니다 — .claude/tools/school-app-guard/GUIDELINES.md. EXPOSURE_ 항목은 고치는 방법이 --check 출력에 있습니다(exposure-guard 스킬). 자세히: node .claude/hooks/guard-deploy.mjs --check';
 }
 
 const READ_ONLY_TOOL = /(list|get|describe|status|logs?|diagnosis|search|fetch|read|inspect|whoami)/i;
