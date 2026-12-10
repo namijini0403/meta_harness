@@ -3,7 +3,8 @@
 //   차단(exit 2 → 사유가 Claude에게 감): 일괄 staging, git 훅 우회, 형식이 깨진 공공 AI 원장 상태의 커밋, 해석 불가 입력
 //   사용자 확인(ask → 사유가 사용자에게 보임): 원격 히스토리 덮어쓰기, 작업 손실 git 명령, 광역 삭제, 파괴적 DB 명령
 //   환경변수 통째 출력(printenv·env·railway variables·Get-ChildItem env:·console.log(process.env))은 차단 — 모든 비밀값이 대화 기록에 남는다
-//   "올리는" 배포(railway up 등) 직전에는 커밋·push 여부도 확인 → 커밋 안 된 변경·push 안 된 커밋이 있으면 차단(저장소≠운영 방지)
+//   "올리는" 배포(railway up 등) 직전에는 커밋·push 여부도 확인 → 커밋 안 된 변경·push 안 된 커밋·upstream 없음이면 차단(저장소≠운영 방지),
+//   railway up --no-gitignore면 git 밖 필수 파일 목록(docs/deploy-assets.md)도 확인
 //   배포 명령(vercel·netlify·firebase·railway·fly·wrangler 등 + deploy-gate.conf trigger): 배포 전 보안 점검(guard-deploy.mjs)을 강제 실행 → 차단 또는 확인
 // 이 훅은 셸 파서도 보안 샌드박스도 아니다 — 별칭·인코딩·스크립트 파일 경유 실행은 보지 못한다(하네스 규칙은 그대로 유효).
 // 입력 본문(명령·메시지)은 출력하지 않는다. 설명: .claude/hooks/README.md
@@ -221,14 +222,17 @@ export function isDeploy(seg, triggers = []) {
 export const isUploadDeploy = (seg, triggers = []) => isDeploy(seg, triggers) && parseGit(seg)?.sub !== 'push';
 
 export function evaluate(cmd, projectDir, triggers = []) {
-  const r = { block: [], ask: [], deploy: false, upload: false };
+  const r = { block: [], ask: [], deploy: false, upload: false, noGitignore: false };
   let commit = false;
   for (const seg of segments(cmd)) {
     const g = parseGit(seg);
     if (g) { checkGit(g, r); if (g.sub === 'commit') commit = true; }
     checkDelete(seg, r);
     if (envDumpSeg(seg)) r.block.push(ENV_DUMP_MSG);
-    if (isDeploy(seg, triggers)) { r.deploy = true; if (isUploadDeploy(seg, triggers)) r.upload = true; }
+    if (isDeploy(seg, triggers)) {
+      r.deploy = true;
+      if (isUploadDeploy(seg, triggers)) { r.upload = true; if (seg.includes('--no-gitignore')) r.noGitignore = true; }
+    }
   }
   if (ENV_DUMP_INLINE.test(cmd)) r.block.push(ENV_DUMP_MSG);
   checkDb(cmd, r);
@@ -256,7 +260,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         const g = await gate.runGate(projectDir);
         if (g.deny.length) r.block.push(gate.denyMessage(g.deny));
         else r.ask.push(...g.ask);
-        if (r.upload) { const rs = gate.checkRepoState(projectDir); r.block.push(...rs.deny); r.ask.push(...rs.ask); }
+        if (r.upload) { const rs = gate.checkRepoState(projectDir, { noGitignore: r.noGitignore }); r.block.push(...rs.deny); r.ask.push(...rs.ask); }
       }
     }
     if (r.block.length) block(r.block.join('\n'));

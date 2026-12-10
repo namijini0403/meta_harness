@@ -60,7 +60,7 @@ test('every skill named in the core routing table exists (no ghost skills)', () 
 });
 
 test('files the bridge and core point to exist', () => {
-  for (const p of ['.claude/hooks/exposure-check.mjs', '.claude/tools/exposure-probe.mjs', '.claude/tools/exposure-review-template.md', '.claude/tools/deploy-doc-template.md','docs/dryforge-bridge.md', 'NOTICE', 'LICENSE-APACHE-2.0', 'docs/decisions-log-template.md', 'docs/rationalization-guardrails.md']) {
+  for (const p of ['.claude/hooks/exposure-check.mjs', '.claude/tools/exposure-probe.mjs', '.claude/tools/exposure-review-template.md', '.claude/tools/deploy-assets-template.md', 'docs/dryforge-bridge.md', 'NOTICE', 'LICENSE-APACHE-2.0', 'docs/decisions-log-template.md', 'docs/rationalization-guardrails.md']) {
     assert.ok(existsSync(p), p);
   }
 });

@@ -262,8 +262,8 @@ test('operations questions exist, and a "no" shows as high risk', () => {
 
 // ── 저장소를 거치지 않는 배포 ──
 const gitIn = (dir, ...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, encoding: 'utf8' });
-function repo(files = {}, { push = true } = {}) {
-  const dir = project({ 'server.mjs': SERVER, 'public/robots.txt': ROBOTS, 'DEPLOY.md': '# 배포\n', ...files });
+function repo(files = {}, { push = true, assetsDoc = '# 배포 필수 파일\n' } = {}) {
+  const dir = project({ 'server.mjs': SERVER, 'public/robots.txt': ROBOTS, ...(assetsDoc === null ? {} : { 'docs/deploy-assets.md': assetsDoc }), ...files });
   const remote = mkdtempSync(join(tmpdir(), 'remote-'));
   gitIn(remote, 'init', '-q', '--bare');
   gitIn(dir, 'init', '-q', '-b', 'main');
@@ -276,13 +276,15 @@ function repo(files = {}, { push = true } = {}) {
 test('railway up is blocked while changes are uncommitted or commits are unpushed; a clean pushed repo reaches the usual confirmation', () => {
   const clean = deploy(repo());
   assert.equal(clean.decision, 'ask');
-  assert.ok(!/REPO_|DEPLOY\.md/.test(clean.reason), clean.reason);
+  assert.ok(!/REPO_|deploy-assets\.md/.test(clean.reason), clean.reason);
+  assert.ok(!/REPO_|deploy-assets\.md/.test(deploy(repo({ 'DEPLOY.md': '# 배포\n' }, { assetsDoc: null })).reason), 'an existing DEPLOY.md still counts');
 
   const dirtyDir = repo();
   writeFileSync(join(dirtyDir, 'server.mjs'), SERVER + '// edited\n');
   const dirty = deploy(dirtyDir);
   assert.equal(dirty.decision, 'deny');
   assert.match(dirty.reason, /REPO_UNCOMMITTED.*server\.mjs/);
+  assert.match(dirty.reason, /커밋하고 push한 뒤 그 커밋을 배포/);
   writeFileSync(join(dirtyDir, 'new-file.txt'), 'x');
   assert.match(deploy(dirtyDir).reason, /REPO_UNCOMMITTED — 커밋하지 않은 변경 2건/, 'untracked files are uploaded too');
 
@@ -304,11 +306,11 @@ test('railway up is blocked while changes are uncommitted or commits are unpushe
   assert.equal(deploy(dirtyDir, 'railway up --detach --service x').decision, 'deny');
 });
 
-test('outside git the upload deploy asks (cannot verify), a missing DEPLOY.md is mentioned, and push-triggered deploys are not blocked for being unpushed', () => {
+test('outside git the upload deploy asks (cannot verify), a missing deploy-assets doc is mentioned, and push-triggered deploys are not blocked for being unpushed', () => {
   const none = deploy(project({ 'server.mjs': SERVER, 'public/robots.txt': ROBOTS }));
   assert.equal(none.decision, 'ask');
   assert.match(none.reason, /git 저장소가 아니/);
-  assert.match(none.reason, /DEPLOY\.md/);
+  assert.match(none.reason, /docs\/deploy-assets\.md.*deploy-assets-template\.md/);
   const withDoc = deploy(repo({}, { push: false }), 'railway logs');
   assert.equal(withDoc.decision, 'pass', 'non-deploy commands are untouched');
   // git push로 배포되는 프로젝트: push 안 된 커밋은 당연하다
@@ -318,9 +320,41 @@ test('outside git the upload deploy asks (cannot verify), a missing DEPLOY.md is
   assert.ok(!/REPO_/.test(push.reason), push.reason);
 });
 
-test('the deploy-doc template lists what must be tracked outside git', () => {
-  const t = readFileSync('.claude/tools/deploy-doc-template.md', 'utf8');
-  for (const w of ['git 밖에서 따로 챙기는 파일', '환경변수', '.railwayignore', '점검할 주소']) assert.ok(t.includes(w), w);
+// ── railway up --no-gitignore: git 밖 파일(seed·data/·참조 DB)까지 올라가므로 목록 문서가 있어야 한다 ──
+test('railway up --no-gitignore needs docs/deploy-assets.md listing the git-ignored files it uploads', () => {
+  const base = { '.gitignore': 'node_modules/\n.env\ndata/\n*.sqlite\n', 'data/seed.json': '[]', 'db/reference.sqlite': 'x', 'node_modules/x/index.js': '', '.env': 'PORT=1\n' };
+  const up = 'railway up --no-gitignore --detach';
+  // 문서 없음 → 차단 (--no-gitignore 없이 올리면 이전처럼 확인만)
+  const noDoc = repo(base, { assetsDoc: null });
+  const blocked = deploy(noDoc, up);
+  assert.equal(blocked.decision, 'deny');
+  assert.match(blocked.reason, /REPO_ASSETS_UNDOCUMENTED.*docs\/deploy-assets\.md/);
+  const plain = deploy(noDoc, 'railway up');
+  assert.equal(plain.decision, 'ask');
+  assert.match(plain.reason, /deploy-assets\.md/);
+  // 템플릿을 그대로 복사해 예시 줄만 있는 문서 → 하나도 적혀 있지 않으므로 차단
+  const tplOnly = deploy(repo(base, { assetsDoc: readFileSync('.claude/tools/deploy-assets-template.md', 'utf8') }), up);
+  assert.equal(tplOnly.decision, 'deny');
+  assert.match(tplOnly.reason, /REPO_ASSETS_UNDOCUMENTED.*data.*하나도/);
+  // 일부만 적힘 → 확인(빠진 파일 이름), node_modules는 목록 대상이 아니다
+  const partial = deploy(repo(base, { assetsDoc: '| 파일 | 무엇 |\n|---|---|\n| `data/` | 초기 자료 |\n' }), up);
+  assert.equal(partial.decision, 'ask');
+  assert.match(partial.reason, /docs\/deploy-assets\.md에 없는 git 밖 파일: db\/reference\.sqlite/);
+  assert.ok(!/node_modules/.test(partial.reason));
+  assert.match(partial.reason, /\.env\(비밀값\)도 함께 올라갑니다/);
+  // 전부 적고 .railwayignore로 .env를 빼면 이 점검의 말은 없다
+  const done = deploy(repo({ ...base, '.railwayignore': '.env\n.env.*\nnode_modules/\n' }, { assetsDoc: '- `data/` 초기 자료\n- `db/reference.sqlite` 참조 DB\n' }), up);
+  assert.equal(done.decision, 'ask');
+  assert.ok(!/REPO_|git 밖 파일|\.env\(비밀값\)/.test(done.reason), done.reason);
+  // 커밋 안 된 변경은 --no-gitignore여도 그대로 차단
+  const dirty = repo(base, { assetsDoc: '- `data/`\n- `db/reference.sqlite`\n' });
+  writeFileSync(join(dirty, 'server.mjs'), SERVER + '// edited\n');
+  assert.match(deploy(dirty, up).reason, /REPO_UNCOMMITTED/);
+});
+
+test('the deploy-assets template lists what must be tracked outside git', () => {
+  const t = readFileSync('.claude/tools/deploy-assets-template.md', 'utf8');
+  for (const w of ['docs/deploy-assets.md', 'git 밖에서 따로 챙기는 파일', 'railway up --no-gitignore', 'data/', 'sqlite', '환경변수', '.railwayignore', '점검할 주소', '그 커밋을 배포']) assert.ok(t.includes(w), w);
   assert.ok(!/(sk-|AIza|ghp_)[A-Za-z0-9]{8}/.test(t));
 });
 
