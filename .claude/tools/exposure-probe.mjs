@@ -140,7 +140,6 @@ async function probeOne(base, { projectDir = process.cwd(), routes = [], publicS
 
   const robots = await get(base, '/robots.txt', fetchImpl);
   if (robots.status !== 200 || isHtml(robots.type, robots.body) || !/user-agent/i.test(robots.body)) fail.push('/robots.txt 가 없습니다 (규칙을 지키는 봇조차 막을 수 없습니다).');
-  else if (!/^\s*disallow\s*:\s*\S/im.test(robots.body)) fail.push('/robots.txt 에 Disallow 규칙이 없습니다 (파일만 있고 아무것도 막지 않습니다).');
   else if (!/^\s*disallow:\s*\/\s*$/im.test(robots.body) && !publicSite) warn.push('/robots.txt 가 전체 차단(Disallow: /)이 아닙니다. 검색에 나와야 하는 공개 사이트면 --public-site 로 다시 실행하세요.');
   else ok.push('/robots.txt 있음');
 

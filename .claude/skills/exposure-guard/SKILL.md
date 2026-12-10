@@ -29,7 +29,6 @@ description: 공개 노출·봇·비용 방어 규약 — 인터넷에서 열리
 - **올리는 배포는 커밋·push 뒤에만 한다.** `railway up` 같은 명령 직전에 훅이 커밋 안 된 변경·push 안 된 커밋·원격 없는 브랜치를 찾아 막는다(저장소≠운영 방지). git 밖에서 따로 챙기는 필수 파일은 `DEPLOY.md`에 적는다(템플릿 `.claude/tools/deploy-doc-template.md`).
 - **비밀 성격 환경변수에 코드 속 기본값을 두지 않는다.** `process.env.ADMIN_PIN || "0143"`, `?? "..."`, 구조분해 기본값, `os.environ.get("SECRET_KEY", "...")`는 배포가 차단된다(PIN·PASSWORD·SECRET·TOKEN·KEY 이름일 때만 — PORT·HOST 같은 기본값은 정상). 값이 없으면 서버가 시작을 거부하게 한다.
 - **환경변수를 통째로 출력하지 않는다.** `printenv`·`env`·`railway variables`(전체 출력)·`Get-ChildItem env:`·`console.log(process.env)`는 명령·코드 단계에서 막힌다. 필요한 이름 하나의 "설정됨/길이"만 확인한다.
-- **robots.txt는 파일이 있는지뿐 아니라 `Disallow` 규칙이 들어 있는지까지 본다.** 코드가 `/robots.txt`를 직접 답한다면 같은 파일에 Disallow 규칙이 있어야 인정된다.
 - **Node 버전을 고정하고 개발용 패키지를 운영에서 뺀다.** `engines.node` 또는 `.nvmrc`가 없거나, 시험·검사 도구가 `dependencies`에 섞여 있으면 배포 전 확인 창에 뜬다.
 - **새 앱은 운영 등록까지가 배포다.** 비정상 접근 알림 서비스(school-watch)에 주소 등록, 담당자(직책·부서) 지정, 배포 약 50일 뒤 사용량 재점검 날짜 — 확인표의 마지막 3문항에 답한다.
 - **안 쓰는 앱은 내린다.** 수업이 끝난 앱이 학생 기록을 든 채 열려 있는 경우가 실제로 있었다. 내릴지, 저장된 자료를 지울지는 사용자가 결정한다(§2).

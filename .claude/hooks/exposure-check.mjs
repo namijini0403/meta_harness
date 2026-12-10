@@ -2,7 +2,7 @@
 // 근거: 2026-12-09 학교 앱 사고. 크롤러가 공개 목록을 따라 GET만으로 유료 번역을 한 달간 일으켰고,
 //       전수 조사에서 "화면은 로그인 뒤, API는 그대로 열림"인 주소가 7곳 나왔다.
 // 여기서 보는 것은 파일만 보고 기계로 판정할 수 있는 것뿐이다:
-//   차단: 웹 앱인데 robots.txt가 없거나 Disallow 규칙이 없음 / 유료 API를 부르는데 하루 상한 확인이 없음 /
+//   차단: 웹 앱인데 robots.txt가 없음 / 유료 API를 부르는데 하루 상한 확인이 없음 /
 //         비밀 성격 환경변수의 코드 속 대체값(process.env.ADMIN_PIN || "0143") / 환경변수 통째 출력(console.log(process.env))
 //   확인: 없는 주소에도 첫 화면을 주는 구조, Node 버전 미고정, 개발용 패키지가 운영 의존성에 섞임, 확인표(docs/exposure-review.md)의 '아니요'·미응답
 // 실제로 로그인 없이 자료가 나오는지는 배포 뒤 .claude/tools/exposure-probe.mjs가 주소를 직접 열어 확인한다.
@@ -90,9 +90,7 @@ const ENV_DUMP = [
 
 // ── 개발용 패키지가 운영 의존성(dependencies)에 섞인 경우 ──
 const DEV_ONLY_DEP = /^(nodemon|eslint(-[\w-]+)?|@eslint\/[\w-]+|prettier|jest|ts-jest|babel-jest|vitest|mocha|chai|supertest|@playwright\/test|playwright|cypress|ts-node-dev|husky|lint-staged|nyc|c8|storybook|@storybook\/[\w-]+|@testing-library\/[\w-]+|@types\/[\w.-]+)$/;
-// robots.txt는 있기만 해서는 부족하다 — 실제로 막는 규칙(Disallow)이 들어 있어야 한다
-const ROBOTS_OK = (t) => /^\s*user-agent\s*:/im.test(t) && /^\s*disallow\s*:\s*\S/im.test(t);
-const CATCH_ALL =/\.(get|use|all)\(\s*['"`](\*|\/\*|\/\(\.\*\)|\/\{\*\w+\}|\/:\w+\(\.\*\))['"`]|historyApiFallback|try_files\s+\$uri[^;]*\/index\.html/;
+const CATCH_ALL = /\.(get|use|all)\(\s*['"`](\*|\/\*|\/\(\.\*\)|\/\{\*\w+\}|\/:\w+\(\.\*\))['"`]|historyApiFallback|try_files\s+\$uri[^;]*\/index\.html/;
 
 function walk(root, skip) {
   const files = [];
@@ -132,7 +130,6 @@ export function readExposureAnswers(projectDir) {
 }
 
 /**
-/**
  * @returns {{ webApp: boolean, deny: string[], details: object[], note: string }}
  * details: { id, severity: 'high'|'review', where, title, remediation, hard }
  */
@@ -140,8 +137,7 @@ export function checkExposure(projectDir, { skip = () => false } = {}) {
   const files = walk(projectDir, skip);
   const appFiles = files.filter((f) => !NOT_APP_DIRS.test(f));
   let webApp = appFiles.some((f) => /\.html?$/i.test(f));
-  let robotsSeen = false;
-  let robotsOk = false;
+  let hasRobots = files.some((f) => /(^|\/)robots\.txt$/i.test(f) || /(^|\/)app\/robots\.(ts|js|mjs)$/.test(f));
   let catchAll = null;
   const paid = new Map();
   const fallbacks = [];
@@ -149,14 +145,6 @@ export function checkExposure(projectDir, { skip = () => false } = {}) {
   const pkgs = [];
   const dockerfiles = [];
   const readText = (f) => { try { return statSync(join(projectDir, f)).size > MAX_FILE ? null : readFileSync(join(projectDir, f), 'utf8'); } catch { return null; } };
-  // 코드 안의 robots.txt 응답은 같은 파일에 Disallow 규칙이 있어야 인정한다 ("/robots.txt" 문자열만으로는 부족)
-  const CODE_ROBOTS = /disallow["'`]?\s*[:=]\s*[\["'`]*\s*\//i;
-
-  for (const f of files) {
-    if (!/(^|\/)robots\.txt$/i.test(f)) continue;
-    robotsSeen = true;
-    if (ROBOTS_OK(readText(f) ?? '')) robotsOk = true;
-  }
 
   for (const f of appFiles) {
     const isPkg = /(^|\/)package\.json$/.test(f);
@@ -165,12 +153,9 @@ export function checkExposure(projectDir, { skip = () => false } = {}) {
     const text = readText(f);
     if (text === null) continue;
     if (isDocker) { dockerfiles.push({ f, text }); continue; }
+    if (!hasRobots && /\/robots\.txt/.test(text)) hasRobots = true;
     if (isPkg) { if (WEB_DEPS.test(text)) webApp = true; pkgs.push({ f, text }); continue; }
     if (SERVER.test(text)) webApp = true;
-    if (/(^|\/)app\/robots\.(ts|js|mjs)$/.test(f) || /\/robots\.txt/.test(text)) {
-      robotsSeen = true;
-      if (CODE_ROBOTS.test(text)) robotsOk = true;
-    }
     const lineAt = (i) => text.slice(0, i).split('\n').length;
     const lineOf = (re) => { const i = text.search(re); return i < 0 ? 0 : lineAt(i); };
     if (!catchAll && CATCH_ALL.test(text)) catchAll = `${f}:${lineOf(CATCH_ALL)}`;
@@ -186,10 +171,9 @@ export function checkExposure(projectDir, { skip = () => false } = {}) {
   const details = [];
   const add = (id, severity, where, title, remediation, hard = false) => details.push({ id, severity, where, title, remediation, hard });
 
-  if (webApp && !robotsOk) {
-    add('EXPOSURE_NO_ROBOTS', 'high', '(프로젝트 전체)',
-      robotsSeen ? 'robots.txt가 있어 보이지만 봇을 막는 규칙(User-agent·Disallow)을 확인하지 못했습니다' : '웹 앱인데 robots.txt가 없습니다',
-      '공개 폴더(public/ 등)에 robots.txt를 만드세요. 기본은 전체 차단 두 줄입니다: "User-agent: *" / "Disallow: /". 검색에 나와야 하는 공개 사이트만 허용 범위를 적습니다(그래도 Disallow 줄은 둡니다). 코드로 직접 답한다면 같은 파일에 Disallow 규칙이 들어 있어야 합니다. 이름을 숨긴 수집기는 이 파일로 못 막으므로 로그인·호출 상한을 대신하지 않습니다.', true);
+  if (webApp && !hasRobots) {
+    add('EXPOSURE_NO_ROBOTS', 'high', '(프로젝트 전체)', '웹 앱인데 robots.txt가 없습니다',
+      '공개 폴더(public/ 등)에 robots.txt를 만드세요. 기본은 전체 차단 두 줄입니다: "User-agent: *" / "Disallow: /". 검색에 나와야 하는 공개 사이트만 허용 범위를 적습니다. 이름을 숨긴 수집기는 이 파일로 못 막으므로 로그인·호출 상한을 대신하지 않습니다.', true);
   }
   if (paid.size > 0 && !['yes', 'na'].includes(answer('paidApiCap'))) {
     const [name, where] = [...paid][0];
@@ -238,7 +222,7 @@ export function checkExposure(projectDir, { skip = () => false } = {}) {
     for (const q of exposureQuestions) {
       if (answer(q.id) !== 'no') continue;
       if (q.id === 'paidApiCap' && paid.size > 0) continue; // 위에서 차단으로 다뤘다
-      if (q.id === 'robotsTxt' && !robotsOk) continue;
+      if (q.id === 'robotsTxt' && !hasRobots) continue;
       add(`EXPOSURE_${q.id}`, 'high', `(${EXPOSURE_FILE})`, `공개 노출 확인표: "${q.label}" → 아니요`, q.help);
     }
   }

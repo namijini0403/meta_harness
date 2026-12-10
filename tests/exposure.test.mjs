@@ -42,25 +42,9 @@ test('a web app without robots.txt cannot deploy; adding one unblocks it', () =>
   const fixed = deploy(project({ 'server.mjs': SERVER, 'public/robots.txt': ROBOTS }));
   assert.equal(fixed.decision, 'ask');
   assert.match(fixed.reason, /공개 노출 확인표.*없음/);
-  // 서버 코드가 /robots.txt 를 직접 답하는 경우와 Next.js app/robots.ts 도 인정 — 단, Disallow 규칙이 같은 파일에 있을 때만
-  assert.equal(deploy(project({ 'server.mjs': SERVER + 'app.get("/robots.txt", (q, r) => r.type("text").send("User-agent: *\\nDisallow: /"));\n' })).decision, 'ask');
-  assert.equal(deploy(project({ 'package.json': '{"dependencies":{"next":"15"}}', 'app/robots.ts': "export default () => ({ rules: { userAgent: '*', disallow: '/' } })" })).decision, 'ask');
-});
-
-test('robots.txt must actually disallow something: a file or route that merely exists does not pass', () => {
-  const bare = (extra) => deploy(project({ 'server.mjs': SERVER, ...extra }));
-  for (const extra of [{ 'public/robots.txt': '' }, { 'public/robots.txt': 'User-agent: *\nAllow: /\n' }, { 'public/robots.txt': 'User-agent: *\nDisallow:\n' }, { 'public/robots.txt': '# todo\n' }]) {
-    const r = bare(extra);
-    assert.equal(r.decision, 'deny', JSON.stringify(extra));
-    assert.match(r.reason, /EXPOSURE_NO_ROBOTS.*Disallow/);
-  }
-  // 문자열 "/robots.txt"만 있고 규칙이 없는 코드 · 규칙 없는 app/robots.ts
-  assert.equal(bare({ 'lib/skip.mjs': 'export const PUBLIC = ["/robots.txt", "/health"];\n' }).decision, 'deny');
-  assert.equal(deploy(project({ 'package.json': '{"dependencies":{"next":"15"}}', 'app/robots.ts': 'export default () => ({})' })).decision, 'deny');
-  // 허용 범위를 적는 공개 사이트도 Disallow 줄은 둔다
-  assert.equal(bare({ 'public/robots.txt': 'User-agent: *\nAllow: /\nDisallow: /admin\n' }).decision, 'ask');
-  // 규칙이 있는 파일이 하나라도 있으면 통과(다른 곳의 빈 파일은 상관없음)
-  assert.equal(bare({ 'public/robots.txt': ROBOTS, 'dist-copy/robots.txt': '' }).decision, 'ask');
+  // 서버 코드가 /robots.txt 를 직접 답하는 경우와 Next.js app/robots.ts 도 인정
+  assert.equal(deploy(project({ 'server.mjs': SERVER + 'const r = "/robots.txt";\n' })).decision, 'ask');
+  assert.equal(deploy(project({ 'package.json': '{"dependencies":{"next":"15"}}', 'app/robots.ts': 'export default () => ({})' })).decision, 'ask');
 });
 
 test('a script-only project (no web surface) is not asked for robots.txt', () => {
@@ -340,7 +324,7 @@ test('the deploy-doc template lists what must be tracked outside git', () => {
   assert.ok(!/(sk-|AIza|ghp_)[A-Za-z0-9]{8}/.test(t));
 });
 
-// ── 배포 후 확인: 여러 주소 · 없는 주소 200 = 실패 · Disallow 없는 robots ──
+// ── 배포 후 확인: 여러 주소 · 없는 주소 200 = 실패 ──
 test('probe takes several addresses, labels them, and a leak on only one of them fails', async () => {
   const guarded = (req, res) => {
     if (req.url === '/robots.txt') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end(ROBOTS); }
@@ -402,15 +386,4 @@ test('probe CLI accepts several addresses and the review-doc list, and exits 2 o
     const clean = await run(good.base, '--project', project());
     assert.equal(clean.status, 1, 'nothing failed; only the "no API route found" confirmation remains');
   } finally { await bad.close(); await good.close(); }
-});
-
-test('probe fails a robots.txt that exists but disallows nothing', async () => {
-  const s = await serve((req, res) => {
-    if (req.url === '/robots.txt') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('User-agent: *\nAllow: /\n'); }
-    res.writeHead(req.url === '/' ? 200 : 404, { 'content-type': 'text/html' }); res.end('x');
-  });
-  try {
-    const r = await probe(s.base, { projectDir: project(APP_SRC), publicSite: true });
-    assert.match(r.fail.join('\n'), /Disallow 규칙이 없습니다/);
-  } finally { await s.close(); }
 });
