@@ -29,8 +29,10 @@ description: 공개 노출·봇·비용 방어 규약 — 인터넷에서 열리
 - **올리는 배포는 커밋·push 뒤에만 한다.** `railway up` 같은 명령 직전에 훅이 커밋 안 된 변경·push 안 된 커밋·원격 없는 브랜치를 찾아 막는다(저장소≠운영 방지). 커밋·push한 뒤 그 커밋을 배포한다. git 밖에서 따로 챙기는 필수 파일(seed·`data/`·참조 DB)은 `docs/deploy-assets.md`에 적고(템플릿 `.claude/tools/deploy-assets-template.md`) `railway up --no-gitignore`로 올린다 — 이때 문서가 없거나 비어 있으면 차단된다.
 - **비밀 성격 환경변수에 코드 속 기본값을 두지 않는다.** `process.env.ADMIN_PIN || "0143"`, `?? "..."`, 구조분해 기본값, `os.environ.get("SECRET_KEY", "...")`는 배포가 차단된다(PIN·PASSWORD·SECRET·TOKEN·KEY 이름일 때만 — PORT·HOST 같은 기본값은 정상). 값이 없으면 서버가 시작을 거부하게 한다.
 - **환경변수를 통째로 출력하지 않는다.** `printenv`·맨 `env`·`set`·`railway variables`(전체)·`railway run env`·`Get-ChildItem env:` 명령은 실행 전에 사용자 확인을 받고, 코드 속 `console.log(process.env)`·`JSON.stringify(process.env)`·env 객체 통째 로그는 배포가 차단된다. 필요한 이름 하나의 "설정됨/길이"만 확인한다.
-- **Node 버전을 고정하고 개발용 패키지를 운영에서 뺀다.** `engines.node` 또는 `.nvmrc`가 없거나, 시험·검사 도구가 `dependencies`에 섞여 있으면 배포 전 확인 창에 뜬다.
-- **새 앱은 운영 등록까지가 배포다.** 비정상 접근 알림 서비스(school-watch)에 주소 등록, 담당자(직책·부서) 지정, 배포 약 50일 뒤 사용량 재점검 날짜 — 확인표의 마지막 3문항에 답한다.
+- **Node 버전을 고정하고 개발용 패키지를 운영에서 뺀다.** `engines.node`·`.nvmrc`·`.node-version`이 없거나, 시험·검사 도구가 `dependencies`에 섞여 있거나, Dockerfile·`railway.json`/`railway.toml`·`nixpacks.toml`·빌드 스크립트가 `--omit=dev`(또는 `NODE_ENV=production`) 없이 설치하면 배포 전 확인 창에 뜬다.
+- **기본 주소와 시험용 주소도 운영과 같이 지킨다.** Railway가 만든 `*.up.railway.app` 주소는 커스텀 도메인으로 넘기거나 똑같이 막고(안 쓰면 지운다), preview·staging 서비스를 실제 자료가 든 채 데모·로그인 생략 모드로 열어 두지 않는다 — 확인표 `railwayDomainCovered`·`previewNotDemo`, 확인은 exposure-probe에 그 주소들을 함께 넣어서.
+- **웹 앱은 확인표가 있어야 배포된다.** `docs/exposure-review.md`가 없으면 배포가 차단된다. 모르는 문항은 `모름`으로 두면 확인 창에 뜬다.
+- **새 앱은 운영 등록까지가 배포다.** 비정상 접근 알림 서비스(school-watch)에 주소 등록, 담당자(직책·부서) 지정, 배포 약 50일 뒤 사용량 재점검 날짜(그때 안 쓰이면 내리고, 저장된 개인정보는 파기할지 정한다) — 확인표의 마지막 3문항에 답한다.
 - **안 쓰는 앱은 내린다.** 수업이 끝난 앱이 학생 기록을 든 채 열려 있는 경우가 실제로 있었다. 내릴지, 저장된 자료를 지울지는 사용자가 결정한다(§2).
 - **접속 폭주·요금 급증을 조사할 때**는 접속 기록을 프로그램 이름(User-Agent)과 IP별로 먼저 센다. 원인을 모르는 채로 재시작부터 하지 않는다.
 
@@ -44,7 +46,7 @@ description: 공개 노출·봇·비용 방어 규약 — 인터넷에서 열리
 
 ## 완료 전 체크리스트
 
-- [ ] `docs/exposure-review.md`(템플릿: `.claude/tools/exposure-review-template.md`)의 10문항에 답했는가 — 모르는 것은 `모름`.
+- [ ] `docs/exposure-review.md`(템플릿: `.claude/tools/exposure-review-template.md`)의 모든 문항(Railway 기본 주소·preview·운영 문항 포함)에 답했는가 — 모르는 것은 `모름`.
 - [ ] 로그인 없이 열리는 주소가 공개 목록에 전부 있고, 그 밖의 API는 로그인 없이 401/403인가.
 - [ ] 목록·이력 화면이 로그인 뒤에 있는가.
 - [ ] robots.txt가 있고, 없는 주소가 404인가.
@@ -55,7 +57,7 @@ description: 공개 노출·봇·비용 방어 규약 — 인터넷에서 열리
 ## 다른 스킬과의 관계
 
 - 로그인·권한 구현 자체는 auth-basics, 학생 자료가 얽히면 student-privacy 6번(비로그인 접속 확인)과 함께 적용한다.
-- 배포 전 점검(guard-deploy)이 robots.txt 없음과 유료 API 상한 미확인을 차단하고, 배포 후 확인은 deploy-check 3번에서 exposure-probe로 수행한다.
+- 배포 전 점검(guard-deploy)이 robots.txt 없음·확인표 없음과 유료 API 상한 미확인을 차단하고, 배포 후 확인은 deploy-check 3번에서 exposure-probe로 수행한다.
 - 유료 API 키 자체의 보관은 secrets-basics.
 
 ## 사용자에게 말할 때

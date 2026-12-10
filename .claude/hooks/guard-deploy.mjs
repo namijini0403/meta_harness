@@ -3,7 +3,8 @@
 // 검사 엔진 = school-app-guard 원문(.claude/tools/school-app-guard, MIT, 무수정 편입): 정적 코드 신호 + 데이터 사용 설문 10문항.
 //   차단(deny): 구조 차단(실제 상담·건강·가정사 원문 × AI 분석 / 학생 정보 공개 접근 — 설문 응답 기준),
 //               노출된 비밀값(실제 키 형태로 재확인된 것 · 접속 URL 비밀번호 · 공개 변수에 서버 비밀키)
-//               공개 노출(exposure-check.mjs — 하네스 자체 규칙): 웹 앱인데 robots.txt 없음 · 유료 API를 부르는데 하루 상한 확인 없음
+//               공개 노출(exposure-check.mjs — 하네스 자체 규칙): 웹 앱인데 robots.txt 없음 · 웹 앱인데 확인표(docs/exposure-review.md) 없음 ·
+//               유료 API를 부르는데 하루 상한 확인 없음 · 비밀 환경변수의 코드 속 대체값 · 환경변수 통째 출력 코드
 //   저장소를 거치지 않는 배포(checkRepoState — guard-bash가 railway up 같은 "올리는 배포" 직전에 호출): 커밋 안 된 변경 · push 안 된 커밋 · 원격 없는 브랜치 = 차단,
 //               railway up --no-gitignore인데 docs/deploy-assets.md가 없거나 함께 올라가는 git 밖 파일이 하나도 적혀 있지 않음 = 차단,
 //               git 저장소가 아니거나 docs/deploy-assets.md가 없음·목록에 빠진 파일 = 확인. 근거: 로컬에서 바로 올린 코드는 저장소와 달라 다음 보안 수정이 운영에 닿지 않는다.
